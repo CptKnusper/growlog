@@ -77,3 +77,16 @@ export function waterInterval(plant, entries, since = null) {
   const gaps = ts.slice(1).map((t, i) => dayNumber(ts[i], new Date(t)) - 1);
   return { avg: Math.round(gaps.reduce((a, b) => a + b, 0) / gaps.length * 10) / 10, count: ts.length };
 }
+
+// Wann wieder gießen: letzter Gießtag + Ø-Intervall (aktuelle Phase, sonst gesamter Verlauf), gerundet auf ganze Tage.
+export function nextWater(plant, entries, since = null, now = new Date()) {
+  const all = forPlant(entries, 'water', plant.id);
+  if (!all.length) return null;
+  let iv = waterInterval(plant, entries, since), basis = 'phase';
+  if (iv.avg == null) { iv = waterInterval(plant, entries); basis = 'all'; }
+  if (iv.avg == null) return null;
+  const every = Math.max(1, Math.round(iv.avg));
+  const sinceLast = dayNumber(all.at(-1).ts, now) - 1;
+  const due = localMidnight(all.at(-1).ts); due.setDate(due.getDate() + every);
+  return { daysLeft: every - sinceLast, every, basis, date: isoDate(due) };
+}

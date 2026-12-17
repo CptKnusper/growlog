@@ -101,3 +101,17 @@ test('waterInterval: average calendar-day gap within the phase, null below two w
   assert.deepEqual(waterInterval(luna, entries), { avg: 4.3, count: 4 });
   assert.deepEqual(waterInterval(luna, entries, '2026-10-10T00:00:00'), { avg: null, count: 1 });
 });
+
+import { nextWater } from './logic.js';
+
+test('nextWater: last watering + rounded phase interval, falls back to whole history', () => {
+  const w = (ts) => e(ts, 'water', ['p1'], { top: 0.1, bottom: 0.1 });
+  const entries = [w('2026-10-04T19:00:00'), w('2026-10-08T08:00:00'), w('2026-10-13T22:00:00')];
+  // Ø 4,5 → alle 5 Tage, zuletzt am 13.10., heute 18.10. → heute fällig
+  assert.deepEqual(nextWater(luna, entries, null, now), { daysLeft: 0, every: 5, basis: 'phase', date: '2026-10-18' });
+  assert.equal(nextWater(luna, entries, null, new Date('2026-10-15T09:00:00')).daysLeft, 3);
+  assert.equal(nextWater(luna, entries, null, new Date('2026-10-20T09:00:00')).daysLeft, -2);
+  // Phase erst ab 10.10. → nur ein Gießen darin, also Ø aus dem ganzen Verlauf
+  assert.equal(nextWater(luna, entries, '2026-10-10T00:00:00', now).basis, 'all');
+  assert.equal(nextWater(mira, entries, null, now), null);
+});

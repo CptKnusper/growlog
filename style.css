@@ -84,6 +84,7 @@ body.scrolled .hdr { opacity: 0; }
 .tile { width: 29px; height: 29px; border-radius: 7px; background: color-mix(in srgb, var(--t) 18%, transparent); color: var(--t); display: grid; place-items: center; flex: none; }
 .tile svg.i { width: 17px; height: 17px; stroke-width: 2.2; }
 .val { color: var(--sec); text-align: right; font-variant-numeric: tabular-nums; display: flex; flex-direction: column; align-items: flex-end; }
+.val .due { color: var(--ph); font-weight: 600; }
 .val small { color: var(--ter); font-size: 13px; letter-spacing: -.08px; margin-top: 1px; }
 .field input, .field select, .field textarea { background: none; border: 0; border-radius: 10px; color: var(--sec); text-align: right; min-width: 0; max-width: 58%; padding: 4px 0; outline: none; }
 .field input:focus-visible, .field select:focus-visible, .field textarea:focus-visible { box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 18%, transparent); }
