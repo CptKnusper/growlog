@@ -134,8 +134,8 @@ body.scrolled .hdr { opacity: 0; }
 .acts { display: flex; flex-direction: column; gap: 20px; }
 .btn { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 50px; padding: 10px 20px; border-radius: 12px; background: var(--accent); color: var(--on-accent); font-size: 1rem; font-weight: 600; }
 .btn.tinted { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); }
-.circles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
-.circ { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; min-height: 72px; padding: 10px 4px; border-radius: var(--r); background: var(--cell); font-size: 0.7647rem; font-weight: 500; letter-spacing: -.24px; color: var(--label); min-width: 0; text-align: center; }
+.circles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.circ { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; min-height: 76px; padding: 12px 6px; border-radius: var(--r); background: var(--cell); font-size: 0.8824rem; font-weight: 500; letter-spacing: -.24px; color: var(--label); min-width: 0; text-align: center; }
 .circ span { width: 30px; height: 30px; border-radius: 50%; background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); display: grid; place-items: center; }
 .circ svg.i { width: 18px; height: 18px; }
 

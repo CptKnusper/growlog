@@ -311,7 +311,7 @@ function home() {
     <section class="plants">${plants.map(p => plantCard(p, entries)).join('')}</section>
     <section class="acts">
       <div><button class="btn big" data-check>${icon('clipcheck')}Pflanzencheck</button><p class="btn-note">${lastCheck}</p></div>
-      <div class="circles">${Object.entries(TYPES).map(([t, v]) => `<button class="circ" data-new="${t}"><span>${icon(v.icon)}</span>${v.label}</button>`).join('')}</div>
+      <div class="circles">${Object.entries(TYPES).filter(([t]) => t !== 'feed').map(([t, v]) => `<button class="circ" data-new="${t}"><span>${icon(v.icon)}</span>${v.label}</button>`).join('')}</div>
     </section>
     <h2 class="title2">Zuletzt</h2>
     <section class="feed">${last.length ? feed(last) : '<div class="nothing">Noch keine Einträge. Starte oben den Pflanzencheck oder tippe auf eine Aktion.</div>'}</section>
@@ -324,7 +324,7 @@ function history() {
   const plants = runPlants().filter(p => p.active || S.entries.some(e => e.runId === ui.runId && e.plantIds.includes(p.id)));
   const chips = `<div class="chips">
     ${plants.length > 1 ? plants.map(p => `<button class="chip ${ui.filterPlant === p.id ? 'on' : ''}" data-fplant="${p.id}" style="--pc:${plantColor(p)}"><span class="dot"></span>${esc(p.name)}</button>`).join('') : ''}
-    ${Object.entries(TYPES).map(([t, v]) => `<button class="chip ${ui.filterType === t ? 'on' : ''}" data-ftype="${t}">${v.label}</button>`).join('')}</div>`;
+    ${Object.entries(TYPES).filter(([t]) => t !== 'feed' || runEntries().some(e => e.type === 'feed')).map(([t, v]) => `<button class="chip ${ui.filterType === t ? 'on' : ''}" data-ftype="${t}">${v.label}</button>`).join('')}</div>`;
   let entries = runEntries().sort(byTsDesc);
   if (ui.filterPlant) entries = entries.filter(e => e.plantIds.includes(ui.filterPlant));
   if (ui.filterType) entries = entries.filter(e => e.type === ui.filterType);
