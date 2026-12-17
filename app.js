@@ -21,6 +21,10 @@ const ICON = {
   share: '<path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><path d="m16 6-4-4-4 4"/><path d="M12 2v13"/>',
   upload: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m17 8-5-5-5 5"/><path d="M12 3v12"/>',
   repeat: '<path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/>',
+  seed: '<path d="M10.165 6.598C9.954 7.478 9.64 8.36 9 9c-.64.64-1.521.954-2.402 1.165A6 6 0 0 0 8 22c7.732 0 14-6.268 14-14a6 6 0 0 0-11.835-1.402Z"/><path d="M5.341 10.62a4 4 0 1 0 5.279-5.28"/>',
+  leaf: '<path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/>',
+  flower: '<circle cx="12" cy="12" r="3"/><path d="M12 16.5A4.5 4.5 0 1 1 7.5 12 4.5 4.5 0 1 1 12 7.5a4.5 4.5 0 1 1 4.5 4.5 4.5 4.5 0 1 1-4.5 4.5"/><path d="M12 7.5V9"/><path d="M7.5 12H9"/><path d="M16.5 12H15"/><path d="M12 16.5V15"/><path d="m8 8 1.88 1.88"/><path d="M14.12 9.88 16 8"/><path d="m8 16 1.88-1.88"/><path d="M14.12 14.12 16 16"/>',
+  scissors: '<circle cx="6" cy="6" r="3"/><path d="M8.12 8.12 12 12"/><path d="M20 4 8.12 15.88"/><circle cx="6" cy="18" r="3"/><path d="M14.8 14.8 20 20"/>',
   calendar: '<path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/>',
   check: '<path d="M20 6 9 17l-5-5"/>',
   plus: '<path d="M5 12h14"/><path d="M12 5v14"/>',
@@ -42,11 +46,11 @@ const KINDS = { seed: 'Samen gesetzt', germ: 'Gekeimt', veg: 'Vegetation begonne
 const PLANT_COLORS = ['var(--p1)', 'var(--p2)'];
 // Phase = jüngster Meilenstein. `day(n)` ergibt die Zeile unter der großen Zahl.
 const PHASES = {
-  seed: { label: 'Aussaat', color: 'var(--ph-seed)', day: 'Tag seit Aussaat' },
-  germ: { label: 'Keimling', color: 'var(--ph-germ)', day: 'Tag der Keimlingsphase' },
-  veg: { label: 'Vegetation', color: 'var(--ph-veg)', day: 'Tag der Vegetationsphase' },
-  flower: { label: 'Blüte', color: 'var(--ph-flower)', day: 'Blütetag' },
-  harvest: { label: 'Ernte', color: 'var(--ph-harvest)', day: 'Tag seit der Ernte' },
+  seed: { label: 'Aussaat', color: 'var(--ph-seed)', day: 'Tag seit Aussaat', icon: 'seed' },
+  germ: { label: 'Keimling', color: 'var(--ph-germ)', day: 'Tag der Keimlingsphase', icon: 'sprout' },
+  veg: { label: 'Vegetation', color: 'var(--ph-veg)', day: 'Tag der Vegetationsphase', icon: 'leaf' },
+  flower: { label: 'Blüte', color: 'var(--ph-flower)', day: 'Blütetag', icon: 'flower' },
+  harvest: { label: 'Ernte', color: 'var(--ph-harvest)', day: 'Tag seit der Ernte', icon: 'scissors' },
 };
 
 // ---------- Hilfen ----------
@@ -110,7 +114,7 @@ const isCurrent = () => ui.runId === S.currentRunId;
 function render() {
   const view = { home, history, chart, more }[ui.tab]();
   $('#view').innerHTML = view;
-  $('#navbar').textContent = { home: 'Heute', history: 'Verlauf', chart: 'Grafik', more: 'Mehr' }[ui.tab];
+  $('#navbar').textContent = { home: new Date().toLocaleDateString('de-AT', { weekday: 'short', day: 'numeric', month: 'short' }), history: 'Verlauf', chart: 'Grafik', more: 'Mehr' }[ui.tab];
   $('#tabs').innerHTML = [['home', 'Heute', 'home'], ['history', 'Verlauf', 'list'], ['chart', 'Grafik', 'chart'], ['more', 'Mehr', 'more']]
     .map(([id, label, ic]) => `<button class="tab ${ui.tab === id ? 'on' : ''}" data-tab="${id}">${icon(ic)}${label}</button>`).join('');
   hydratePhotos();
@@ -190,7 +194,7 @@ function entryRow(e) {
   const who = all <= 1 ? '' : e.plantIds.length >= all ? 'beide' : e.plantIds.map(plantName).map(esc).join(', ');
   const note = e.type !== 'note' && e.note ? esc(e.note) : '';
   const subline = [sub, who, note].filter(Boolean).join(' · ');
-  const ic = e.type === 'photo' ? `<img data-photo="${e.data.photoId}" alt="">` : icon(TYPES[e.type].icon);
+  const ic = e.type === 'photo' ? `<img data-photo="${e.data.photoId}" alt="">` : icon(e.type === 'milestone' ? (PHASES[e.data.kind]?.icon ?? 'flag') : TYPES[e.type].icon);
   const live = e.runId === S.currentRunId;
   return `<div class="swipe ${ui.flash === e.id ? 'new' : ''}" data-id="${e.id}" data-swipe="${live ? 1 : 0}">${live ? `<button class="swipe-del" type="button" data-swipe-del="${e.id}" tabindex="-1">${icon('trash')}<span>Löschen</span></button>` : ''}<button class="row" data-entry="${e.id}"><span class="ic">${ic}</span><span class="body"><span class="t">${title}<small>${subline}</small></span><time>${fmtTime(e.ts)}</time></span></button></div>`;
 }
@@ -209,7 +213,8 @@ function home() {
   const plants = activePlants();
   const last = [...entries].sort(byTsDesc).slice(0, 5);
   const [first, ...rest] = Object.entries(TYPES);
-  return `${header('Heute', new Date().toLocaleDateString('de-AT', { weekday: 'long', day: 'numeric', month: 'long' }))}
+  const now = new Date();
+  return `${header(now.toLocaleDateString('de-AT', { day: 'numeric', month: 'long' }), now.toLocaleDateString('de-AT', { weekday: 'long' }))}
     <section class="plants">${plants.map(p => plantCard(p, entries)).join('')}</section>
     <section class="acts">
       <button class="btn" data-new="${first[0]}">${icon(first[1].icon)}${first[1].label}</button>
@@ -245,25 +250,25 @@ function chart() {
   const step = max > 8 ? 4 : max > 4 ? 2 : max > 2 ? 1 : 0.5;
   let grid = '';
   for (let v = 0; v <= max; v += step) grid += `<line class="grid" x1="${L}" x2="${W}" y1="${y(v)}" y2="${y(v)}"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${fmtNum(v)}</text>`;
-  let bars = '';
+  // Ausgewählte Woche: helles Band dahinter. Oben: volle Farbe. Unten: helle Füllung mit Rand in derselben Farbe.
+  let bars = ui.chartWeek != null ? `<rect class="band" x="${L + ui.chartWeek * slot + 1}" y="${T - 4}" width="${slot - 2}" height="${H - B - T + 4}" rx="6"/>` : '';
   weeks.forEach((ws, pi) => ws.forEach((w, wi) => {
     const x = L + wi * slot + (slot - bw * plants.length - 2 * (plants.length - 1)) / 2 + pi * (bw + 2);
     const c = plantColor(plants[pi]);
-    const sel = ui.chartWeek === wi ? 'opacity:1' : ui.chartWeek == null ? '' : 'opacity:.4';
-    if (w.bottom) bars += `<rect class="bar" data-week="${wi}" x="${x}" y="${y(w.bottom)}" width="${bw}" height="${y(0) - y(w.bottom)}" fill="${c}" opacity=".45" style="${sel}"/>`;
-    if (w.top) bars += `<rect class="bar" data-week="${wi}" x="${x}" y="${y(w.top + w.bottom)}" width="${bw}" height="${Math.max(0, y(w.bottom) - y(w.top + w.bottom) - (w.bottom ? 2 : 0))}" rx="3" fill="${c}" style="${sel}"/>`;
+    if (w.bottom) bars += `<rect class="bar" data-week="${wi}" x="${x + .75}" y="${y(w.bottom) + .75}" width="${bw - 1.5}" height="${Math.max(0, y(0) - y(w.bottom) - 1.5)}" rx="2" fill="${c}" fill-opacity=".28" stroke="${c}" stroke-width="1.5"/>`;
+    if (w.top) bars += `<rect class="bar" data-week="${wi}" x="${x}" y="${y(w.top + w.bottom)}" width="${bw}" height="${Math.max(0, y(w.bottom) - y(w.top + w.bottom) - (w.bottom ? 2 : 0))}" rx="3" fill="${c}"/>`;
     if (pi === 0 && wi % 2 === 1) bars += `<text x="${L + wi * slot + slot / 2}" y="${H - 6}" text-anchor="middle">${w.weekStart.slice(8)}.${w.weekStart.slice(5, 7)}.</text>`;
   }));
   const wi = ui.chartWeek;
   const readout = wi == null ? 'Tippe auf einen Balken für die Zahlen.' :
     `Woche ab ${fmtDay(weeks[0][wi].weekStart)}: ` + plants.map((p, pi) => `${esc(p.name)} ${fmtL(weeks[pi][wi].top + weeks[pi][wi].bottom)} (${fmtL(weeks[pi][wi].top)} oben, ${fmtL(weeks[pi][wi].bottom)} unten)`).join(', ');
-  const legend = `<div class="legend">${plants.map(p => `<span style="--pc:${plantColor(p)}"><i></i>${esc(p.name)}</span>`).join('')}<span style="--pc:var(--muted)"><i></i>oben</span><span style="--pc:var(--muted)"><i class="lo"></i>unten</span></div>`;
+  const legend = `<div class="legend">${plants.map(p => `<span style="--pc:${plantColor(p)}"><i></i>${esc(p.name)}</span>`).join('')}<span style="--pc:${plants.length > 1 ? 'var(--label)' : plantColor(plants[0])}"><i></i>von oben</span><span style="--pc:${plants.length > 1 ? 'var(--label)' : plantColor(plants[0])}"><i class="lo"></i>von unten</span></div>`;
 
   // Meilensteine je Pflanze
   const rows = plants.map(p => ({ p, ph: phases(p, entries) })).filter(r => r.ph.length);
   const tl = rows.map(({ p, ph }) => `<h3 class="sec">${esc(p.name)}</h3><div class="group">
     <div class="hero slim">${phaseStrip(ph)}</div>
-    ${ph.map(x => `<div class="field"><span class="lbl"><span class="tile" style="--t:${PHASES[x.kind].color}">${icon('flag')}</span>${KINDS[x.kind]}</span><span class="val">${fmtDay(x.start)}<small>${x.current ? `seit ${x.days} ${x.days === 1 ? 'Tag' : 'Tagen'}` : `${x.days} ${x.days === 1 ? 'Tag' : 'Tage'} lang`}</small></span></div>`).join('')}</div>`).join('');
+    ${ph.map(x => `<div class="field"><span class="lbl"><span class="tile" style="--t:${PHASES[x.kind].color}">${icon(PHASES[x.kind].icon)}</span>${KINDS[x.kind]}</span><span class="val">${fmtDay(x.start)}<small>${x.current ? `seit ${x.days} ${x.days === 1 ? 'Tag' : 'Tagen'}` : `${x.days} ${x.days === 1 ? 'Tag' : 'Tage'} lang`}</small></span></div>`).join('')}</div>`).join('');
 
   return `${header('Grafik', 'Liter pro Woche')}
     <div class="card"><svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Gießmenge pro Woche">${grid}${bars}</svg>${legend}<div class="readout">${readout}</div></div>
@@ -344,7 +349,7 @@ function openSheet(type, entry = null) {
       <div class="field"><span class="lbl">Bisher</span><span class="from" id="from"></span></div>
       <div id="to-field">${toField(d.param ?? 'light', d.to)}</div></div>`;
   } else if (type === 'milestone') {
-    body = `<div class="group checks">${Object.entries(KINDS).map(([k, v]) => `<label class="field"><span class="lbl"><span class="tile" style="--t:${PHASES[k].color}">${icon('flag')}</span>${v}</span><input type="radio" name="kind" value="${k}" ${d.kind === k ? 'checked' : ''} required><span class="tick">${icon('check')}</span></label>`).join('')}</div>`;
+    body = `<div class="group checks">${Object.entries(KINDS).map(([k, v]) => `<label class="field"><span class="lbl"><span class="tile" style="--t:${PHASES[k].color}">${icon(PHASES[k].icon)}</span>${v}</span><input type="radio" name="kind" value="${k}" ${d.kind === k ? 'checked' : ''} required><span class="tick">${icon('check')}</span></label>`).join('')}</div>`;
   } else if (type === 'photo') {
     body = entry ? `<img data-photo="${d.photoId}" alt="" class="shot">`
       : `<label class="file" id="filebox">${icon('camera')}<br>Foto aufnehmen oder auswählen<input type="file" name="photo" accept="image/*" required></label>`;
