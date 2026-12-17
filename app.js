@@ -214,7 +214,7 @@ function home() {
   const last = [...entries].sort(byTsDesc).slice(0, 5);
   const [first, ...rest] = Object.entries(TYPES);
   const now = new Date();
-  return `${header(now.toLocaleDateString('de-AT', { day: 'numeric', month: 'long' }), now.toLocaleDateString('de-AT', { weekday: 'long' }))}
+  return `${header(now.toLocaleDateString('de-AT', { day: 'numeric', month: 'long' }), now.toLocaleDateString('de-AT', { weekday: 'long' })).replace('class="hdr"', 'class="hdr date"')}
     <section class="plants">${plants.map(p => plantCard(p, entries)).join('')}</section>
     <section class="acts">
       <button class="btn" data-new="${first[0]}">${icon(first[1].icon)}${first[1].label}</button>
