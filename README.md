@@ -12,7 +12,7 @@ Pflegetagebuch für bis zu zwei Pflanzen, als Web-App für den iPhone-Home-Bilds
 
 - **Pflanzencheck**: führt Frage für Frage durch Phase, Gießen (Menge, Dünger, pH/EC), Klima, Licht, Setup, Foto und Notiz, bewertet VPD und DLI sofort und speichert alles in einem Rutsch.
 - **Gießen** mit Menge von oben und von unten, optional mit Dünger.
-- **Klima** (Temperatur, Luftfeuchte, VPD, optional PPFD mit DLI). Bewertet wird gegen Unterphasen, die sich aus den Tagen ergeben: Sämling (Tag 1–7 nach dem Keimen), Frühes Wachstum (8–21), Spätes Wachstum (ab 22), Stretch (Blütetag 1–21), Hochblüte (ab Blütetag 22), optional **pH und EC** beim Gießen.
+- **Klima** (Temperatur, Luftfeuchte, VPD, optional PPFD mit DLI). Bewertet wird gegen Unterphasen, die sich aus den Tagen ergeben: Sämling (vom Keimen bis „Vegetation begonnen“, sonst 14 Tage), Frühes Wachstum (Vegetationstag 1–28), Spätes Wachstum (ab 29), Stretch (Blütetag 1–21), Hochblüte (ab Blütetag 22). Der Pflanzencheck endet mit einer Auswertung inkl. pH und EC (Richtwerte für Erde), optional **pH und EC** beim Gießen.
 - **Düngen**, **Umgebung geändert** (Beleuchtung, Topfgröße, Lampenabstand), **Meilenstein** (Samen gesetzt, gekeimt, Vegetation, Blüte, Ernte), **Foto**, **Notiz**.
 - Startseite mit dem Tag der aktuellen Phase (z. B. „15. Tag der Vegetationsphase“ oder „15. Blütetag“), einer Leiste aller bisherigen Phasen, dem durchschnittlichen Gießintervall in dieser Phase, wann wieder gegossen werden sollte, und „zuletzt gegossen“ pro Pflanze. Die aktuelle Phase ist immer der jüngste Meilenstein.
 - Verlauf mit Filtern, Gießgrafik pro Woche, Durchgänge abschließen und archivieren.

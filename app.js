@@ -1,6 +1,6 @@
 import { haptic, isHapticTarget, toast, askSheet, alertSheet, countTo, collapse, rowGestures, sheetDrag, watchVisible, wheel } from './fx.js';
 import { createCheck } from './check.js';
-import { plantStatus, currentEnv, weeklyWater, lastWaterAmounts, milestoneDate, dayNumber, phases, waterInterval, nextWater, vpd, vpdRating, latestMeasures, dli, dliRating, PHOTOPERIOD, vpdAdvice, dliAdvice, STAGES, stageFor } from './logic.js';
+import { plantStatus, currentEnv, weeklyWater, lastWaterAmounts, milestoneDate, dayNumber, phases, waterInterval, nextWater, vpd, vpdRating, latestMeasures, dli, dliRating, PHOTOPERIOD, vpdAdvice, dliAdvice, STAGES, stageFor, ecRating, phRating, PH_RANGE } from './logic.js';
 
 // ---------- Icons (Lucide, MIT) ----------
 const ICON = {
@@ -32,6 +32,8 @@ const ICON = {
   tube: '<path d="M14.5 2v17.5c0 1.4-1.1 2.5-2.5 2.5c-1.4 0-2.5-1.1-2.5-2.5V2"/><path d="M8.5 2h7"/><path d="M14.5 16h-5"/>',
   calendar: '<path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/>',
   clipcheck: '<rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="m9 14 2 2 4-4"/>',
+  alert: '<path d="M12 9v4"/><path d="M12 17h.01"/><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/>',
+  info: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>',
   check: '<path d="M20 6 9 17l-5-5"/>',
   plus: '<path d="M5 12h14"/><path d="M12 5v14"/>',
   archive: '<rect width="20" height="5" x="2" y="3" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/>',
@@ -775,7 +777,7 @@ const getCheck = () => check ??= createCheck({
   S: () => S, save, render, icon, esc, fmtL, fmtNum, fmtKpa, fmtDay, localIso, uid, plantColor,
   PHASES, KINDS, PARAMS, WHEELS, activePlants: () => activePlants(S.currentRunId), runEntries: () => runEntries(S.currentRunId),
   currentEnv, phases, plantStatus, nextWater, lastWaterAmounts, vpd, vpdRating, vpdAdvice, dli, dliRating, dliAdvice,
-  lightHours, leafOffset, stageFor, lastDose, lastMeasure, lastPpfd, products, resizeImage, dbPut,
+  lightHours, leafOffset, stageFor, ecRating, phRating, PH_RANGE, lastDose, lastMeasure, lastPpfd, products, resizeImage, dbPut,
 });
 
 // ---------- Start ----------

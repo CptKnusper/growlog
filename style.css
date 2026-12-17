@@ -384,3 +384,15 @@ body.ck-open .fab { opacity: 0; pointer-events: none; }
 .ck-foot { padding: 12px var(--gutter) 16px; display: flex; flex-direction: column; gap: 10px; }
 .ck .expand .wheel { opacity: 1; }
 @media (prefers-reduced-motion: reduce) { .ck { transition: none; } .ck-body.from-right, .ck-body.from-left { animation: none; } }
+/* Pflanzencheck: Phasenwechsel als zweite Wahl, Auswertung */
+.btn.phase-yes svg.i { color: var(--pc); }
+.ck-sub { margin: 6px 4px -6px; color: var(--sec); font-size: .7647rem; }
+.ck-eval { display: flex; flex-direction: column; gap: 8px; }
+.ck-ev { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; border-radius: var(--r); background: var(--cell); }
+.ck-ev-ic { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; flex: none; }
+.ck-ev-ic svg.i { width: 16px; height: 16px; }
+.ck-ev.ok .ck-ev-ic { background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--accent); }
+.ck-ev.warn .ck-ev-ic { background: color-mix(in srgb, var(--orange) 18%, transparent); color: var(--orange); }
+.ck-ev.info .ck-ev-ic { background: color-mix(in srgb, var(--blue) 18%, transparent); color: var(--blue); }
+.ck-ev b { display: block; font-weight: 600; font-size: .9412rem; margin-top: 3px; }
+.ck-ev p { margin: 4px 0 0; color: var(--sec); font-size: .8235rem; line-height: 1.4; }

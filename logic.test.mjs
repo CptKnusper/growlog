@@ -184,21 +184,25 @@ test('dliAdvice: PPFD range for the DLI target at the given hours', () => {
 
 import { stageFor } from './logic.js';
 
-test('stageFor: sub-stage from days since germination / flowering, with next stage', () => {
+test('stageFor: sub-stage from milestones, with next stage', () => {
   const ms = (ts, kind) => e(ts, 'milestone', ['p1'], { kind });
-  const germ = [ms('2026-10-12T10:00:00', 'germ')];               // heute (18.10.) = Tag 7
+  // heute = 18.10.
+  const germ = [ms('2026-10-12T10:00:00', 'germ')];                       // Keimtag 7, noch keine Vegetation
   assert.equal(stageFor(luna, germ, now).key, 'seedling');
-  assert.deepEqual([stageFor(luna, germ, now).next.key, stageFor(luna, germ, now).next.inDays], ['earlyveg', 1]);
-  const veg = [ms('2026-10-01T10:00:00', 'germ'), ms('2026-10-08T10:00:00', 'veg')];   // Tag 18
-  assert.equal(stageFor(luna, veg, now).key, 'earlyveg');
-  assert.equal(stageFor(luna, veg, now).next.inDays, 4);
-  assert.equal(stageFor(luna, [ms('2026-09-01T10:00:00', 'germ'), ms('2026-09-10T10:00:00', 'veg')], now).key, 'lateveg');
+  assert.deepEqual([stageFor(luna, germ, now).next.key, stageFor(luna, germ, now).next.inDays], ['earlyveg', 8]);
+  // Wie bei Marcus: gekeimt 18.11., Vegetation 23.11., heute 17.12. → Vegetationstag 25 = frühes Wachstum
+  const real = [ms('2026-11-15T10:00:00', 'seed'), ms('2026-11-18T10:00:00', 'germ'), ms('2026-11-23T10:00:00', 'veg')];
+  const dec17 = new Date('2026-12-17T21:00:00');
+  assert.deepEqual([stageFor(luna, real, dec17).key, stageFor(luna, real, dec17).day, stageFor(luna, real, dec17).next.inDays], ['earlyveg', 25, 4]);
+  assert.equal(stageFor(luna, real, new Date('2026-12-21T10:00:00')).key, 'lateveg');
+  // Ohne Vegetations-Meilenstein: 14 Tage Sämling, dann Vegetation
+  assert.equal(stageFor(luna, [ms('2026-09-20T10:00:00', 'germ')], now).key, 'earlyveg');
   const fl = [ms('2026-09-01T10:00:00', 'germ'), ms('2026-10-01T10:00:00', 'flower')];  // Blütetag 18
   assert.equal(stageFor(luna, fl, now).key, 'stretch');
   assert.equal(stageFor(luna, [ms('2026-09-01T10:00:00', 'germ'), ms('2026-09-20T10:00:00', 'flower')], now).key, 'peak');
-  assert.equal(stageFor(luna, [ms('2026-09-01T10:00:00', 'germ'), ms('2026-09-20T10:00:00', 'flower')], now).next, null);
-  // Im Check neu gewählte Blüte gilt ab heute
-  assert.deepEqual([stageFor(luna, veg, now, 'flower').key, stageFor(luna, veg, now, 'flower').day], ['stretch', 1]);
+  // Im Check neu gewählte Phase gilt ab heute
+  assert.deepEqual([stageFor(luna, real, dec17, 'flower').key, stageFor(luna, real, dec17, 'flower').day], ['stretch', 1]);
+  assert.deepEqual([stageFor(luna, germ, now, 'veg').key, stageFor(luna, germ, now, 'veg').day], ['earlyveg', 1]);
   assert.equal(stageFor(luna, [ms('2026-10-10T10:00:00', 'seed')], now), null);
   assert.equal(stageFor(luna, [], now), null);
 });

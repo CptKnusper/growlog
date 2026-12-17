@@ -99,34 +99,40 @@ export function vpd(temp, rh, leafOffset = 2) {
   return Math.round(Math.max(0, svp(temp - leafOffset) - svp(temp) * rh / 100) * 100) / 100;
 }
 // ---------- Unterphasen mit eigenen Zielen ----------
-// Ergeben sich automatisch aus den Tagen seit dem Keimen bzw. seit Blütebeginn.
+// Ergeben sich automatisch aus den Meilensteinen: Sämling bis „Vegetation begonnen“ (ohne diesen Meilenstein
+// 14 Tage nach dem Keimen), dann Vegetationstag 1–28 frühes, ab 29 spätes Wachstum; Blütetag 1–21 Stretch.
+// ec: Richtwerte für die Nährlösung in Erde (mS/cm)
 export const STAGES = {
-  seedling: { label: 'Sämling', phase: 'germ', range: 'Tag 1–7 nach dem Keimen', vpd: [0.4, 0.8], dli: [10, 19] },
-  earlyveg: { label: 'Frühes Wachstum', phase: 'veg', range: 'Tag 8–21 nach dem Keimen', vpd: [0.8, 1.0], dli: [19, 29] },
-  lateveg: { label: 'Spätes Wachstum', phase: 'veg', range: 'ab Tag 22 nach dem Keimen bis zur Blüte', vpd: [0.8, 1.0], dli: [29, 42] },
-  stretch: { label: 'Stretch', phase: 'flower', range: 'Blütetag 1–21', vpd: [0.9, 1.1], dli: [26, 35] },
-  peak: { label: 'Hochblüte', phase: 'flower', range: 'ab Blütetag 22', vpd: [1.1, 1.3], dli: [35, 41] },
+  seedling: { label: 'Sämling', phase: 'germ', range: 'vom Keimen bis zum Beginn der Vegetation', vpd: [0.4, 0.8], dli: [10, 19], ec: [0.4, 0.8] },
+  earlyveg: { label: 'Frühes Wachstum', phase: 'veg', range: 'Vegetationstag 1–28', vpd: [0.8, 1.0], dli: [19, 29], ec: [0.8, 1.3] },
+  lateveg: { label: 'Spätes Wachstum', phase: 'veg', range: 'ab Vegetationstag 29 bis zur Blüte', vpd: [0.8, 1.0], dli: [29, 42], ec: [1.2, 1.6] },
+  stretch: { label: 'Stretch', phase: 'flower', range: 'Blütetag 1–21', vpd: [0.9, 1.1], dli: [26, 35], ec: [1.4, 1.8] },
+  peak: { label: 'Hochblüte', phase: 'flower', range: 'ab Blütetag 22', vpd: [1.1, 1.3], dli: [35, 41], ec: [1.6, 2.2] },
 };
-const STAGE_NEXT = { seedling: ['earlyveg', 8], earlyveg: ['lateveg', 22], stretch: ['peak', 22] };
+export const PH_RANGE = [6.0, 7.0]; // Erde
+const SEEDLING_DAYS = 14, EARLY_VEG_DAYS = 28, STRETCH_DAYS = 21;
+const addDays = (ts, n) => { const d = localMidnight(ts); d.setDate(d.getDate() + n); return `${isoDate(d)}T00:00`; };
 
 // override: im Pflanzencheck neu gewählter Meilenstein (gilt ab heute)
 export function stageFor(plant, entries, now = new Date(), override = null) {
   const kind = override ?? phases(plant, entries, now).at(-1)?.kind;
   if (!kind || kind === 'seed' || kind === 'harvest') return null;
-  let key, day;
+  const stage = (key, day, nextKey, inDays) => ({ key, ...STAGES[key], day, next: nextKey ? { key: nextKey, ...STAGES[nextKey], inDays } : null });
   if (kind === 'flower') {
     const f = override === 'flower' ? null : milestoneDate(plant, entries, 'flower');
-    day = f ? dayNumber(f, now) : 1;
-    key = day <= 21 ? 'stretch' : 'peak';
-  } else {
-    const base = override === 'germ' ? null : (milestoneDate(plant, entries, 'germ') ?? milestoneDate(plant, entries, 'veg'));
-    day = base ? dayNumber(base, now) : 1;
-    key = day <= 7 ? 'seedling' : day <= 21 ? 'earlyveg' : 'lateveg';
-    if (kind === 'veg' && key === 'seedling' && !milestoneDate(plant, entries, 'germ')) key = 'earlyveg';
+    const day = f ? dayNumber(f, now) : 1;
+    return day <= STRETCH_DAYS ? stage('stretch', day, 'peak', STRETCH_DAYS + 1 - day) : stage('peak', day);
   }
-  const n = STAGE_NEXT[key];
-  const next = n ? { key: n[0], ...STAGES[n[0]], inDays: n[1] - day } : null;
-  return { key, ...STAGES[key], day, next };
+  const germ = override === 'germ' ? null : milestoneDate(plant, entries, 'germ');
+  const vegSet = override === 'veg' ? `${isoDate(localMidnight(now))}T00:00` : override === 'germ' ? null : milestoneDate(plant, entries, 'veg');
+  if (kind === 'germ' && !vegSet) {
+    const day = germ ? dayNumber(germ, now) : 1;
+    if (day <= SEEDLING_DAYS) return stage('seedling', day, 'earlyveg', SEEDLING_DAYS + 1 - day);
+  }
+  // Beginn der Vegetation: Meilenstein, sonst 14 Tage nach dem Keimen
+  const vegStart = vegSet ?? (germ ? addDays(germ, SEEDLING_DAYS) : null);
+  const day = vegStart ? dayNumber(vegStart, now) : 1;
+  return day <= EARLY_VEG_DAYS ? stage('earlyveg', day, 'lateveg', EARLY_VEG_DAYS + 1 - day) : stage('lateveg', day);
 }
 
 export function vpdRating(value, stage) {
@@ -143,6 +149,13 @@ export function dli(ppfd, hours) {
 }
 // Ohne eingetragene Lichtdauer gilt der typische Lichtzyklus der Phase
 export const PHOTOPERIOD = { seed: 18, germ: 18, veg: 18, flower: 12, harvest: null };
+export function ecRating(value, stage) {
+  const r = STAGES[stage]?.ec;
+  if (value == null || !r) return null;
+  return value < r[0] ? 'low' : value > r[1] ? 'high' : 'ok';
+}
+export const phRating = (value) => value == null ? null : value < PH_RANGE[0] ? 'low' : value > PH_RANGE[1] ? 'high' : 'ok';
+
 export function dliRating(value, stage) {
   const r = STAGES[stage]?.dli;
   if (value == null || !r) return null;

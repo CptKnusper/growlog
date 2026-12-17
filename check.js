@@ -229,7 +229,7 @@ export function createCheck(A) {
         q: cur ? 'Hat eine neue Phase begonnen?' : 'Wie weit ist die Pflanze?',
         ctx: cur ? `${A.esc(plant0().name)} ist am ${cur.days}. ${A.PHASES[cur.kind].day}.` : 'Noch keine Phase eingetragen. Ab dem ersten Meilenstein zählt die App die Tage.',
         body: st.milestone ? `<p class="ck-note ok">Wird gespeichert: ${A.KINDS[st.milestone]}</p>` : '',
-        foot: `<button type="button" class="btn" data-ck-ans="yes" style="--accent:${ph.color}">${A.icon(ph.icon)} Ja: ${A.KINDS[nx]}</button><button type="button" class="btn secondary" data-ck-ans="no">${cur ? `Nein, weiter ${A.PHASES[cur.kind].label}` : 'Später'}</button>`,
+        foot: `<button type="button" class="btn" data-ck-ans="no">${cur ? `Nein, weiter ${A.PHASES[cur.kind].label}` : 'Später'}</button><button type="button" class="btn secondary phase-yes" data-ck-ans="yes" style="--pc:${ph.color}">${A.icon(ph.icon)} Ja: ${A.KINDS[nx]}</button>`,
       };
     },
     photo: () => ({
@@ -246,10 +246,12 @@ export function createCheck(A) {
     }),
     summary: () => {
       const items = summaryItems();
+      const ev = evaluate();
+      const evHtml = ev.length ? `<p class="ck-sub">Auswertung</p><div class="ck-eval">${ev.map(x => `<div class="ck-ev ${x.level}"><span class="ck-ev-ic">${A.icon(x.level === 'ok' ? 'check' : x.level === 'warn' ? 'alert' : 'info')}</span><div><b>${x.title}</b>${x.text ? `<p>${x.text}</p>` : ''}</div></div>`).join('')}</div>` : '';
       return {
         q: items.length ? 'Passt alles?' : 'Nichts zu speichern',
-        ctx: items.length ? 'Tippe auf eine Zeile, um sie zu ändern.' : 'Du hast in diesem Check nichts eingetragen.',
-        body: items.length ? `<div class="ck-card list">${items.map(i => `<button type="button" class="ck-line pick" data-ck="edit" data-to="${i.step}"><span>${A.icon(i.icon)} ${i.label}</span><b>${i.value}</b></button>`).join('')}</div>` : '',
+        ctx: items.length ? 'Unten siehst du, was gut läuft und was du verbessern kannst. Tippe auf eine Zeile, um sie zu ändern.' : 'Du hast in diesem Check nichts eingetragen.',
+        body: (items.length ? `<p class="ck-sub">Deine Angaben</p><div class="ck-card list">${items.map(i => `<button type="button" class="ck-line pick" data-ck="edit" data-to="${i.step}"><span>${A.icon(i.icon)} ${i.label}</span><b>${i.value}</b></button>`).join('')}</div>` : '') + evHtml,
         foot: items.length ? `<button type="button" class="btn" data-ck="save">${A.icon('check')} Check speichern</button>` : `<button type="button" class="btn" data-ck="close">Fertig</button>`,
       };
     },
@@ -269,6 +271,66 @@ export function createCheck(A) {
     if (st.photo) out.push({ step: 'photo', icon: 'camera', label: 'Foto', value: '1 Foto' });
     if (st.note) out.push({ step: 'note', icon: 'pencil', label: 'Notiz', value: A.esc(st.note.length > 24 ? st.note.slice(0, 24) + '…' : st.note) });
     return out;
+  }
+
+  // ---------- Auswertung am Ende ----------
+  // level: ok (passt), warn (verbessern), info (Hinweis)
+  function evaluate() {
+    const out = [], entries = A.runEntries(), stg = stage(), p = plant0();
+    const where = stg ? ` für „${stg.label}“` : '';
+    // Gießen gegen den eigenen Rhythmus
+    const nw = A.nextWater(p, entries, curPhase()?.start);
+    if (st.watered) {
+      if (nw && nw.daysLeft >= 2) out.push({ level: 'info', title: `Früher gegossen als sonst`, text: `Nach deinem Rhythmus (alle ${nw.every} Tage) wäre es erst in ${nw.daysLeft} Tagen dran gewesen. Lass die Erde zwischendurch gut antrocknen, sonst bekommen die Wurzeln zu wenig Luft.` });
+      else out.push({ level: 'ok', title: 'Gießen passt zu deinem Rhythmus' });
+    } else if (nw && nw.daysLeft < 0) {
+      out.push({ level: 'warn', title: `Gießen seit ${-nw.daysLeft} ${nw.daysLeft === -1 ? 'Tag' : 'Tagen'} fällig`, text: 'Prüf die Erde: Ist sie in den oberen 2–3 cm trocken oder der Topf deutlich leichter, solltest du heute gießen.' });
+    } else if (nw && nw.daysLeft === 0) {
+      out.push({ level: 'info', title: 'Heute wäre Gießen dran', text: 'Wenn die Erde oben trocken ist, gieß heute noch. Sonst morgen nochmal prüfen.' });
+    }
+    // pH und EC
+    if (st.watered && st.measureOn) {
+      const ph = A.phRating(st.measure.ph);
+      if (ph === 'ok') out.push({ level: 'ok', title: `pH ${A.fmtNum(st.measure.ph)} passt` });
+      else if (ph) out.push({ level: 'warn', title: `pH ${A.fmtNum(st.measure.ph)} ist zu ${ph === 'low' ? 'niedrig' : 'hoch'}`, text: `In Erde ist ein pH von ${A.PH_RANGE.map(x => x.toFixed(1).replace('.', ',')).join('–')} gut, außerhalb davon kann die Pflanze manche Nährstoffe nicht aufnehmen. Stell das Gießwasser vorher mit pH ${ph === 'low' ? 'Plus' : 'Minus'} auf etwa 6,3–6,5 ein.` });
+      const ec = A.ecRating(st.measure.ec, stg?.key);
+      if (ec === 'ok') out.push({ level: 'ok', title: `EC ${A.fmtNum(st.measure.ec)} passt${where}` });
+      else if (ec) out.push({ level: 'warn', title: `EC ${A.fmtNum(st.measure.ec)} ist${where} eher ${ec === 'low' ? 'niedrig' : 'hoch'}`, text: `Richtwert in Erde: ${A.fmtNum(stg.ec[0])}–${A.fmtNum(stg.ec[1])} mS/cm. ${ec === 'low' ? 'Die Dünger-Dosis langsam erhöhen und auf hellgrüne Blätter achten.' : 'Die Dünger-Dosis reduzieren oder einmal nur mit Wasser gießen. Braune Blattspitzen deuten auf zu viel Dünger.'}` });
+    }
+    // Klima
+    if (st.climateOn && stg) {
+      const v = A.vpd(st.climate.temp, st.climate.rh, A.leafOffset()), r = A.vpdRating(v, stg.key);
+      if (r === 'ok') out.push({ level: 'ok', title: `VPD ${A.fmtKpa(v)} kPa passt${where}` });
+      else if (r) {
+        const a = A.vpdAdvice(st.climate.temp, st.climate.rh, stg.key, A.leafOffset());
+        out.push({ level: 'warn', title: `VPD ${A.fmtKpa(v)} kPa ist zu ${r === 'high' ? 'hoch' : 'niedrig'}`, text: `Ziel${where}: ${A.fmtKpa(a.target[0])}–${A.fmtKpa(a.target[1])} kPa. Bring die Luftfeuchte bei ${A.fmtNum(st.climate.temp)} °C auf ${a.rh[0]}–${a.rh[1]} %, z. B. ${r === 'high' ? 'mit einem Luftbefeuchter oder weniger Abluft' : 'mit einem Entfeuchter oder mehr Abluft'}.` });
+      }
+    }
+    // Licht
+    if (st.lightOn && stg) {
+      const h = hoursNow(), d = A.dli(st.ppfd, h), r = A.dliRating(d, stg.key);
+      if (r === 'ok') out.push({ level: 'ok', title: `DLI ${A.fmtNum(d)} passt${where}` });
+      else if (r) {
+        const a = A.dliAdvice(h, stg.key);
+        out.push({ level: 'warn', title: `DLI ${A.fmtNum(d)} ist zu ${r === 'high' ? 'hoch' : 'niedrig'}`, text: `Ziel${where}: ${a.target[0]}–${a.target[1]} mol/m²/Tag. Bei ${A.fmtNum(h)} h Licht passt eine PPFD von ${a.ppfd[0]}–${a.ppfd[1]}: ${r === 'high' ? 'etwas herunterdimmen oder die Lampe höher hängen' : 'in kleinen Schritten hochdimmen oder die Lampe tiefer hängen'}.` });
+      }
+    }
+    // Auffälligkeiten aus der Notiz
+    const n = st.note.toLowerCase();
+    if (n.includes('gelbe blätter')) {
+      const badPh = st.watered && st.measureOn && A.phRating(st.measure.ph) !== 'ok';
+      out.push({ level: 'warn', title: 'Gelbe Blätter', text: badPh
+        ? `Der pH von ${A.fmtNum(st.measure.ph)} ist eine wahrscheinliche Ursache: Außerhalb von 6,0–7,0 kann die Pflanze Nährstoffe schlechter aufnehmen. Erst den pH korrigieren, dann ein paar Tage beobachten.`
+        : 'Häufige Ursachen: zu viel oder zu wenig Wasser, ein falscher pH oder Stickstoffmangel. Unten an der Pflanze ist das in der späten Blüte normal. Miss beim nächsten Gießen den pH.' });
+    }
+    if (n.includes('hängende blätter')) out.push({ level: 'warn', title: 'Hängende Blätter', text: 'Fühl die Erde: Ist sie nass, wurde zu viel gegossen, dann länger warten. Ist sie trocken, gießen.' });
+    if (n.includes('braune spitzen')) out.push({ level: 'warn', title: 'Braune Spitzen', text: 'Oft zu viel Dünger. Die Dosis senken oder einmal nur mit Wasser gießen.' });
+    if (n.includes('schädlinge')) out.push({ level: 'warn', title: 'Schädlinge', text: 'Blattunterseiten mit einer Lupe ansehen, Gelbtafeln aufhängen, befallene Blätter entfernen. Bei Trauermücken die Erde oben antrocknen lassen.' });
+    // Unterphase und was als Nächstes kommt
+    if (stg?.next && stg.next.inDays <= 3) out.push({ level: 'info', title: `${stg.next.inDays <= 1 ? 'Ab morgen' : `In ${stg.next.inDays} Tagen`}: ${stg.next.label}`, text: `Dann gelten höhere Ziele: DLI ${stg.next.dli[0]}–${stg.next.dli[1]}, VPD ${A.fmtKpa(stg.next.vpd[0])}–${A.fmtKpa(stg.next.vpd[1])} kPa. Steigere das Licht langsam.` });
+    if (!st.climateOn && !st.lightOn) out.push({ level: 'info', title: 'Mehr Bewertung möglich', text: 'Wenn du beim nächsten Check Klima oder Licht misst, kann die App VPD und DLI für dich prüfen.' });
+    // Warnungen zuerst
+    return out.sort((a, b) => ({ warn: 0, info: 1, ok: 2 }[a.level] - { warn: 0, info: 1, ok: 2 }[b.level]));
   }
 
   // ---------- Live-Bewertung ----------
