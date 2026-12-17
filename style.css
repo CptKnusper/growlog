@@ -122,12 +122,11 @@ body.scrolled .hdr { opacity: 0; }
 
 /* Aktionen: eine Primäraktion in der Akzentfarbe, Rest neutral */
 .acts { display: flex; flex-direction: column; gap: 20px; }
-.btn { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 50px; padding: 10px 20px; border-radius: 12px; background: var(--accent); color: var(--on-accent); font-size: 17px; font-weight: 600; transition: opacity .15s; }
-.btn:active, .circ:active span { opacity: .6; }
+.btn { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 50px; padding: 10px 20px; border-radius: 12px; background: var(--accent); color: var(--on-accent); font-size: 17px; font-weight: 600; }
 .btn.tinted { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); }
 .circles { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; }
 .circ { display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 12px; color: var(--sec); letter-spacing: 0; min-width: 0; }
-.circ span { width: 56px; height: 56px; border-radius: 50%; background: var(--cell); color: var(--accent); display: grid; place-items: center; transition: opacity .15s; }
+.circ span { width: 56px; height: 56px; border-radius: 50%; background: var(--cell); color: var(--accent); display: grid; place-items: center; }
 .circ svg.i { width: 24px; height: 24px; }
 
 /* Einträge */
@@ -212,4 +211,27 @@ details[open] summary::after { transform: rotate(45deg); }
 .toast { position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 92px); transform: translateX(-50%); background: var(--material); backdrop-filter: blur(30px) saturate(180%); -webkit-backdrop-filter: blur(30px) saturate(180%); border-radius: 999px; padding: 11px 20px; font-size: 15px; font-weight: 500; z-index: 30; animation: toast 2.4s forwards; white-space: nowrap; }
 @keyframes toast { 0% { opacity: 0; transform: translate(-50%, 8px) } 8%, 85% { opacity: 1; transform: translate(-50%, 0) } 100% { opacity: 0 } }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-@media (prefers-reduced-motion: reduce) { .sheet, .scrim, .btn, .circ span, .switch, .switch::after, .navbar, .hdr { transition: none; } .toast { animation: none; } }
+
+/* Rückmeldung beim Antippen: kurz eindrücken, beim Loslassen leicht nachfedern */
+.btn, .circ span, .tab svg.i, .chip, .stepper button, .sheet .nav button, .link svg.i, .switch::after {
+  transition: transform .45s cubic-bezier(.34, 1.56, .64, 1), opacity .3s, background-color .2s, left .2s;
+}
+.btn:active, .chip:active { transform: scale(.96); opacity: .85; transition-duration: .08s; }
+.circ:active span { transform: scale(.88); opacity: .75; transition-duration: .08s; }
+.tab:active svg.i { transform: scale(.85); transition-duration: .08s; }
+.stepper button:active { transform: scale(.9); background-color: var(--ter); transition-duration: .08s; }
+.sheet .nav button:active { transform: scale(.94); opacity: .5; transition-duration: .08s; }
+.link:active { background: var(--fill); }
+.link:active svg.i { transform: scale(.85); transition-duration: .08s; }
+.row:active .ic { transform: scale(.92); }
+.row .ic { transition: transform .45s cubic-bezier(.34, 1.56, .64, 1); }
+.switch:active::after { width: 33px; }
+.switch:has(input:checked):active::after { left: 16px; }
+.tab.pop svg.i { animation: pop .45s cubic-bezier(.34, 1.56, .64, 1); }
+@keyframes pop { 0% { transform: scale(.8) } 100% { transform: scale(1) } }
+.haptic { position: fixed; left: -100px; top: 0; width: 1px; height: 1px; overflow: hidden; opacity: 0; pointer-events: none; }
+@media (prefers-reduced-motion: reduce) {
+  .sheet, .scrim, .navbar, .hdr { transition: none; }
+  .toast, .tab.pop svg.i { animation: none; }
+  .btn:active, .chip:active, .circ:active span, .tab:active svg.i, .stepper button:active, .sheet .nav button:active, .link:active svg.i, .row:active .ic { transform: none; }
+}

@@ -402,6 +402,7 @@ async function submitSheet(form) {
   if (entry) Object.assign(entry, { ts, plantIds, data, note });
   else S.entries.push({ id: uid(), runId: S.currentRunId, ts, plantIds, type, data, note });
   await save();
+  haptic();
   closeSheet();
   render();
   toast(entry ? 'Gespeichert' : `${TYPES[type].label} hinzugefügt`);
@@ -448,6 +449,21 @@ async function importBackup(file) {
   S = data.state; await save(); location.reload();
 }
 
+// Haptik: iOS (ab 18) gibt beim Umschalten eines <input switch> einen kurzen Taptic-Impuls.
+// Andere Geräte nutzen navigator.vibrate, wo vorhanden. Ohne Unterstützung passiert einfach nichts.
+const hapticEl = (() => {
+  const l = Object.assign(document.createElement('label'), { className: 'haptic', ariaHidden: 'true' });
+  l.innerHTML = '<input type="checkbox" switch tabindex="-1">';
+  document.body.append(l);
+  return l;
+})();
+function haptic() {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  if (navigator.vibrate) navigator.vibrate(8); else hapticEl.click();
+}
+// iOS zeigt :active nur, wenn es einen Touch-Listener gibt
+document.addEventListener('touchstart', () => {}, { passive: true });
+
 function toast(msg) {
   document.querySelector('.toast')?.remove();
   const t = Object.assign(document.createElement('div'), { className: 'toast', textContent: msg });
@@ -456,10 +472,12 @@ function toast(msg) {
 
 // ---------- Ereignisse (eine Delegation für alles) ----------
 document.addEventListener('click', async (ev) => {
+  if (ev.target.closest('.haptic')) return;
   const t = ev.target.closest('[data-tab],[data-new],[data-entry],[data-close],[data-delete],[data-step],[data-fplant],[data-ftype],[data-week],[data-finish],[data-export],.scrim,.lightbox,img[data-photo]');
   if (!t) return;
   const d = t.dataset;
-  if (d.tab) { const same = ui.tab === d.tab; ui.tab = d.tab; ui.chartWeek = null; render(); window.scrollTo({ top: 0, behavior: same ? 'smooth' : 'instant' }); }
+  if (d.tab || d.new || d.step || d.fplant || d.ftype) haptic();
+  if (d.tab) { const same = ui.tab === d.tab; ui.tab = d.tab; ui.chartWeek = null; render(); window.scrollTo({ top: 0, behavior: same ? 'smooth' : 'instant' }); $(`.tab[data-tab="${d.tab}"]`)?.classList.add('pop'); }
   else if (d.new) { if (!isCurrent()) { ui.runId = S.currentRunId; render(); } openSheet(d.new); }
   else if (d.entry) { if (!isCurrent()) return toast('Archivierte Durchgänge sind nur lesbar'); const e = S.entries.find(e => e.id === d.entry); openSheet(e.type, e); }
   else if (t.matches('[data-close],.scrim')) closeSheet();
