@@ -1,4 +1,4 @@
-import { haptic, isHapticTarget, toast, askSheet, alertSheet, countTo, collapse, rowGestures, sheetDrag, watchVisible } from './fx.js';
+import { haptic, isHapticTarget, toast, askSheet, alertSheet, countTo, collapse, rowGestures, sheetDrag, watchVisible, wheel } from './fx.js';
 import { plantStatus, currentEnv, weeklyWater, lastWaterAmounts, milestoneDate, dayNumber, phases, waterInterval, nextWater } from './logic.js';
 
 // ---------- Icons (Lucide, MIT) ----------
@@ -337,7 +337,7 @@ function openSheet(type, entry = null) {
   } else if (type === 'env') {
     body = `<div class="group"><div class="field"><label class="lbl">Was</label><select name="param">${Object.entries(PARAMS).map(([k, v]) => `<option value="${k}" ${d.param === k ? 'selected' : ''}>${v.label}</option>`).join('')}</select></div>
       <div class="field"><span class="lbl">Bisher</span><span class="from" id="from"></span></div>
-      <div class="field"><label class="lbl">Neu</label><input name="to" type="number" step="any" inputmode="decimal" value="${d.to ?? ''}" required></div></div>`;
+      <div id="to-field">${toField(d.param ?? 'light', d.to)}</div></div>`;
   } else if (type === 'milestone') {
     body = `<div class="group checks">${Object.entries(KINDS).map(([k, v]) => `<label class="field"><span class="lbl"><span class="tile" style="--t:${PHASES[k].color}">${icon('flag')}</span>${v}</span><input type="radio" name="kind" value="${k}" ${d.kind === k ? 'checked' : ''} required><span class="tick">${icon('check')}</span></label>`).join('')}</div>`;
   } else if (type === 'photo') {
@@ -353,6 +353,7 @@ function openSheet(type, entry = null) {
     </form>`;
   document.body.classList.add('sheet-open');
   refreshEnvFrom();
+  wheel($('#sheet .wheel'));
   hydratePhotos();
 }
 function closeSheet() { ui.sheet = null; document.body.classList.remove('sheet-open'); }
@@ -361,6 +362,22 @@ function selectedPlantIds(form) {
   const ids = [...form.querySelectorAll('input[name=plant]:checked')].map(i => i.value);
   return ids.length ? ids : activePlants().map(p => p.id);
 }
+// Neuer Wert: Beleuchtung über ein Zahlenrad (0–100 %), sonst als Zahl
+function toField(param, value) {
+  if (param === 'light') {
+    const form = $('#form');
+    const cur = value ?? (form ? currentEnv(S.plants.find(p => p.id === selectedPlantIds(form)[0]), runEntries()).light : activePlants().map(p => currentEnv(p, runEntries()).light).find(v => v != null));
+    return `<div class="field col wheel-field"><span class="lbl">Neu</span><div class="wheel" data-min="0" data-max="100" data-step="1" data-unit="%"><input type="hidden" name="to" value="${cur ?? 50}"></div></div>`;
+  }
+  return `<div class="field"><label class="lbl" for="to-in">Neu</label><input id="to-in" name="to" type="number" step="any" inputmode="decimal" value="${value ?? ''}" placeholder="${PARAMS[param].unit}" required></div>`;
+}
+function swapToField() {
+  const box = $('#to-field');
+  if (!box) return;
+  box.innerHTML = toField($('#form').param.value);
+  wheel(box.querySelector('.wheel'));
+}
+
 function refreshEnvFrom() {
   const form = $('#form'); const el = $('#from');
   if (!form || !el) return;
@@ -538,7 +555,8 @@ document.addEventListener('input', (ev) => {
 });
 document.addEventListener('change', async (ev) => {
   const t = ev.target, d = t.dataset;
-  if (t.name === 'param' || t.name === 'plant') refreshEnvFrom();
+  if (t.name === 'param') { refreshEnvFrom(); swapToField(); }
+  else if (t.name === 'plant') refreshEnvFrom();
   else if (t.name === 'photo' && t.files[0]) { const box = $('#filebox'); box.insertAdjacentHTML('afterbegin', `<img src="${URL.createObjectURL(t.files[0])}" alt="">`); box.querySelector('svg')?.remove(); }
   else if (d.run) { ui.runId = t.value; ui.filterPlant = null; render(); }
   else if (d.name) { S.plants.find(p => p.id === d.name).name = t.value.trim() || 'Pflanze'; await save(); }

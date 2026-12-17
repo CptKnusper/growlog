@@ -185,7 +185,7 @@ export function sheetDrag(sheet, { onClose, scrim }) {
     if (animate) setTimeout(() => { sheet.style.transition = ''; if (scrim) scrim.style.transition = ''; }, 520);
   };
   sheet.addEventListener('touchstart', (e) => {
-    if (e.touches.length !== 1) return;
+    if (e.touches.length !== 1 || e.target.closest('.wheel')) { s = null; return; }
     const t = e.touches[0];
     s = { y0: t.clientY, last: [[performance.now(), t.clientY]], active: false, top: sheet.scrollTop, h: sheet.offsetHeight, ta: e.target.closest('textarea') };
   }, { passive: true });
@@ -227,4 +227,52 @@ export function watchVisible(node, cb) {
   if (!node || !('IntersectionObserver' in window)) return;
   io = new IntersectionObserver(([e]) => cb(e.isIntersecting), { rootMargin: '-110px 0px -90px 0px' });
   io.observe(node);
+}
+
+// ---------- Zahlenrad (wie der iOS-Picker) ----------
+// Markup: <div class="wheel" data-min data-max data-step data-unit><input type="hidden" name=… value=…></div>
+const ITEM = 36;
+export function wheel(root) {
+  if (!root || root.dataset.ready) return;
+  root.dataset.ready = '1';
+  const min = +root.dataset.min, max = +root.dataset.max, step = +root.dataset.step || 1, unit = root.dataset.unit || '';
+  const input = root.querySelector('input');
+  const values = []; for (let v = min; v <= max + 1e-9; v += step) values.push(Math.round(v * 100) / 100);
+  const fmt = (v) => v.toLocaleString('de-AT');
+  root.insertAdjacentHTML('beforeend', `<div class="wheel-band"></div><div class="wheel-list">${values.map(v => `<div class="wheel-item">${fmt(v)}</div>`).join('')}</div>${unit ? `<span class="wheel-unit">${unit}</span>` : ''}`);
+  const list = root.querySelector('.wheel-list'), items = [...list.children];
+  Object.assign(root, { tabIndex: 0 });
+  root.setAttribute('role', 'slider');
+  root.setAttribute('aria-valuemin', min); root.setAttribute('aria-valuemax', max);
+  let idx = -1, lastTick = 0, raf = 0;
+  const nearest = (v) => values.reduce((b, x, i) => Math.abs(x - v) < Math.abs(values[b] - v) ? i : b, 0);
+  const paint = () => {
+    raf = 0;
+    const top = list.scrollTop, i = Math.max(0, Math.min(values.length - 1, Math.round(top / ITEM)));
+    const from = Math.max(0, i - 4), to = Math.min(items.length - 1, i + 4);
+    for (let k = from; k <= to; k++) {
+      const d = (k * ITEM - top) / ITEM; // Abstand zur Mitte in Zeilen
+      const a = Math.max(-1, Math.min(1, d / 3));
+      items[k].style.transform = `rotateX(${-a * 62}deg) translateZ(${-Math.abs(a) * 12}px)`;
+      items[k].style.opacity = String(1 - Math.min(.75, Math.abs(d) * .28));
+    }
+    if (i !== idx) {
+      idx = i; input.value = values[i];
+      root.setAttribute('aria-valuenow', values[i]); root.setAttribute('aria-valuetext', `${fmt(values[i])} ${unit}`);
+      items.forEach((n, k) => n.classList.toggle('on', k === i));
+      const now = performance.now();
+      if (now - lastTick > 45 && root.dataset.live) { haptic('light'); lastTick = now; }
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+  };
+  list.addEventListener('scroll', () => { if (!raf) raf = requestAnimationFrame(paint); root.dataset.live = '1'; }, { passive: true });
+  items.forEach((n, k) => n.addEventListener('click', () => list.scrollTo({ top: k * ITEM, behavior: reduced() ? 'auto' : 'smooth' })));
+  root.addEventListener('keydown', (e) => {
+    const d = { ArrowUp: -1, ArrowDown: 1, PageUp: -10, PageDown: 10 }[e.key];
+    if (!d) return;
+    e.preventDefault();
+    list.scrollTo({ top: Math.max(0, Math.min(values.length - 1, idx + d)) * ITEM, behavior: 'auto' });
+  });
+  const start = nearest(input.value === '' ? values[Math.floor(values.length / 2)] : +input.value);
+  requestAnimationFrame(() => { list.scrollTop = start * ITEM; paint(); });
 }
