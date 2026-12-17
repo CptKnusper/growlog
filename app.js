@@ -1,5 +1,5 @@
 import { haptic, isHapticTarget, toast, askSheet, alertSheet, countTo, collapse, rowGestures, sheetDrag, watchVisible, wheel } from './fx.js';
-import { plantStatus, currentEnv, weeklyWater, lastWaterAmounts, milestoneDate, dayNumber, phases, waterInterval, nextWater, vpd, vpdRating, VPD_TARGET, latestMeasures } from './logic.js';
+import { plantStatus, currentEnv, weeklyWater, lastWaterAmounts, milestoneDate, dayNumber, phases, waterInterval, nextWater, vpd, vpdRating, VPD_TARGET, latestMeasures, dli, dliRating, DLI_TARGET, PHOTOPERIOD } from './logic.js';
 
 // ---------- Icons (Lucide, MIT) ----------
 const ICON = {
@@ -25,6 +25,8 @@ const ICON = {
   leaf: '<path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/>',
   flower: '<circle cx="12" cy="12" r="3"/><path d="M12 16.5A4.5 4.5 0 1 1 7.5 12 4.5 4.5 0 1 1 12 7.5a4.5 4.5 0 1 1 4.5 4.5 4.5 4.5 0 1 1-4.5 4.5"/><path d="M12 7.5V9"/><path d="M7.5 12H9"/><path d="M16.5 12H15"/><path d="M12 16.5V15"/><path d="m8 8 1.88 1.88"/><path d="M14.12 9.88 16 8"/><path d="m8 16 1.88-1.88"/><path d="M14.12 14.12 16 16"/>',
   scissors: '<circle cx="6" cy="6" r="3"/><path d="M8.12 8.12 12 12"/><path d="M20 4 8.12 15.88"/><circle cx="6" cy="18" r="3"/><path d="M14.8 14.8 20 20"/>',
+  zap: '<path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/>',
+  clock: '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
   thermo: '<path d="M14 4v10.54a4 4 0 1 1-4 0V4a2 2 0 0 1 4 0Z"/>',
   tube: '<path d="M14.5 2v17.5c0 1.4-1.1 2.5-2.5 2.5c-1.4 0-2.5-1.1-2.5-2.5V2"/><path d="M8.5 2h7"/><path d="M14.5 16h-5"/>',
   calendar: '<path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/>',
@@ -44,7 +46,11 @@ const TYPES = {
   photo: { label: 'Foto', icon: 'camera' },
   note: { label: 'Notiz', icon: 'pencil' },
 };
-const PARAMS = { light: { label: 'Beleuchtung', unit: '%', icon: 'sun' }, pot: { label: 'Topfgröße', unit: 'l', icon: 'box' }, lamp: { label: 'Lampenabstand', unit: 'cm', icon: 'ruler' } };
+const PARAMS = { light: { label: 'Beleuchtung', unit: '%', icon: 'sun' }, pot: { label: 'Topfgröße', unit: 'l', icon: 'box' }, lamp: { label: 'Lampenabstand', unit: 'cm', icon: 'ruler' }, hours: { label: 'Lichtdauer', unit: 'h', icon: 'clock' } };
+// Blatt so viel kühler als die Luft (für den VPD); einstellbar unter Mehr
+const leafOffset = () => S.settings?.leafOffset ?? 2;
+// Lichtdauer: eingetragener Wert, sonst typischer Lichtzyklus der Phase
+const lightHours = (env, phase) => env.hours ?? PHOTOPERIOD[phase] ?? null;
 const KINDS = { seed: 'Samen gesetzt', germ: 'Gekeimt', veg: 'Vegetation begonnen', flower: 'Blüte begonnen', harvest: 'Geerntet' };
 const PLANT_COLORS = ['var(--p1)', 'var(--p2)'];
 // Phase = jüngster Meilenstein. `day(n)` ergibt die Zeile unter der großen Zahl.
@@ -99,7 +105,7 @@ const photoUrls = new Map();
 
 function newRun(names = ['Pflanze 1', 'Pflanze 2'], starts = [{}, {}], twoPlants = true) {
   const run = { id: uid(), startedAt: localIso(), endedAt: null };
-  const plants = names.map((name, i) => ({ id: uid(), runId: run.id, name, active: i === 0 || twoPlants, start: { light: null, pot: null, lamp: null, ...starts[i] } }));
+  const plants = names.map((name, i) => ({ id: uid(), runId: run.id, name, active: i === 0 || twoPlants, start: { light: null, pot: null, lamp: null, hours: null, ...starts[i] } }));
   return { run, plants };
 }
 function initialState() {
@@ -173,8 +179,17 @@ function plantCard(p, entries) {
   const water = s.lastWater
     ? row('droplet', 'var(--ph)', 'Gegossen', s.lastWater.daysAgo === 0 ? 'heute' : s.lastWater.daysAgo === 1 ? 'gestern' : `vor ${s.lastWater.daysAgo} Tagen`, fmtL(s.lastWater.liters))
     : row('droplet', 'var(--ph)', 'Gegossen', 'noch nie');
-  const env = Object.keys(PARAMS).filter(k => s.env[k] != null).map(k => row(PARAMS[k].icon, 'var(--ph)', PARAMS[k].label, `${fmtNum(s.env[k])} ${PARAMS[k].unit}`)).join('');
-  const m = latestMeasures(p, entries);
+  // Lichtdauer erscheint als Zusatz bei der Beleuchtung, nicht als eigene Zeile
+  const env = Object.keys(PARAMS).filter(k => s.env[k] != null && !(k === 'hours' && s.env.light != null))
+    .map(k => row(PARAMS[k].icon, 'var(--ph)', PARAMS[k].label, `${fmtNum(s.env[k])} ${PARAMS[k].unit}`, k === 'light' && s.env.hours != null ? `${fmtNum(s.env.hours)} h Licht am Tag` : '')).join('');
+  const m = latestMeasures(p, entries, leafOffset());
+  let lightRow = '';
+  if (m.light) {
+    const h = lightHours(s.env, cur?.kind), d = dli(m.light.ppfd, h), rate = dliRating(d, cur?.kind), t = DLI_TARGET[cur?.kind];
+    const verdict = !rate ? '' : rate === 'ok' ? ', passt zur Phase' : `<b class="warn">, ${rate === 'low' ? 'zu niedrig' : 'zu hoch'} (Ziel ${t[0]}–${t[1]})</b>`;
+    lightRow = row('zap', 'var(--ph)', 'Licht', `PPFD ${fmtNum(m.light.ppfd)}${d != null ? `, DLI ${fmtNum(d)}` : ''}`,
+      d != null ? `mol/m²/Tag bei ${fmtNum(h)} h${s.env.hours == null ? ' (angenommen)' : ''}${verdict}` : 'Lichtdauer unter Umgebung eintragen');
+  }
   const phec = m.water ? row('tube', 'var(--ph)', 'pH / EC', [m.water.ph != null ? `pH ${fmtNum(m.water.ph)}` : '', m.water.ec != null ? `EC ${fmtNum(m.water.ec)}` : ''].filter(Boolean).join(', '), fmtDay(m.water.ts)) : '';
   let clim = '';
   if (m.climate) {
@@ -182,14 +197,14 @@ function plantCard(p, entries) {
     const verdict = !rate ? '' : rate === 'ok' ? `, passt zur Phase` : `<b class="warn">, ${rate === 'low' ? 'zu niedrig' : 'zu hoch'} (Ziel ${fmtKpa(t[0])}–${fmtKpa(t[1])})</b>`;
     clim = row('thermo', 'var(--ph)', 'Klima', `${fmtNum(m.climate.temp)} °C, ${fmtNum(m.climate.rh)} %`, `VPD ${fmtKpa(m.climate.vpd)} kPa${verdict}`);
   }
-  return `<article class="group plant" style="--pc:${plantColor(p)};--ph:${cur ? PHASES[cur.kind].color : 'var(--accent)'}">${hero}${next}${interval}${water}${phec}${clim}${env}</article>`;
+  return `<article class="group plant" style="--pc:${plantColor(p)};--ph:${cur ? PHASES[cur.kind].color : 'var(--accent)'}">${hero}${next}${interval}${water}${phec}${clim}${lightRow}${env}</article>`;
 }
 
 function entryTitle(e) {
   const d = e.data;
   switch (e.type) {
     case 'water': return [`${fmtL(d.top + d.bottom)} gegossen`, `${fmtL(d.top)} oben, ${fmtL(d.bottom)} unten${d.feed ? `, mit ${esc(d.feed.product)} ${fmtNum(d.feed.dose)} ml/l` : ''}${d.ph != null ? `, pH ${fmtNum(d.ph)}` : ''}${d.ec != null ? `, EC ${fmtNum(d.ec)}` : ''}`];
-    case 'climate': return [`${fmtNum(d.temp)} °C, ${fmtNum(d.rh)} % Luftfeuchte`, `VPD ${fmtKpa(vpd(d.temp, d.rh))} kPa`];
+    case 'climate': return [`${fmtNum(d.temp)} °C, ${fmtNum(d.rh)} % Luftfeuchte`, `VPD ${fmtKpa(vpd(d.temp, d.rh, leafOffset()))} kPa${d.ppfd != null ? `, PPFD ${fmtNum(d.ppfd)}` : ''}`];
     case 'feed': return [`Gedüngt mit ${esc(d.product)}`, `${fmtNum(d.dose)} ml/l`];
     case 'env': {
       const from = [...new Set(e.plantIds.map(id => d.from?.[id]).filter(v => v != null))];
@@ -307,6 +322,12 @@ function more() {
     <div class="group"><div class="field"><span class="lbl">Zweite Pflanze</span><label class="switch"><input type="checkbox" data-toggle2 ${p2?.active ? 'checked' : ''} aria-label="Zweite Pflanze"></label></div></div>
     ${p2?.active ? plantCard(p2) : ''}
     <p class="hint">Das sind die Startwerte. Spätere Änderungen hältst du mit der Aktion „Umgebung“ fest.</p>
+    <h3 class="sec">Messwerte</h3>
+    <div class="group">
+      <button type="button" class="field pick-row" data-expand="set-leaf" aria-expanded="false" aria-controls="x-set-leaf"><span class="lbl">Blatt kühler als Luft</span><span class="val" id="v-set-leafOffset">${fmtNum(leafOffset())} °C</span></button>
+      <div class="expand" id="x-set-leaf"><div><div class="wheel" data-min="0" data-max="5" data-step="0.5" data-dec="1" data-unit="°C" aria-label="Blatt kühler als Luft"><input type="hidden" data-setting-wheel="leafOffset" value="${leafOffset()}"></div></div></div>
+    </div>
+    <p class="hint">Für den VPD. Unter LED ist das Blatt meist 0–1 °C kühler als die Luft, unter HPS eher 2–3 °C. Mit einem Infrarot-Thermometer kannst du es nachmessen. Alle VPD-Werte rechnen mit dieser Einstellung, auch die bisherigen.</p>
     <h3 class="sec">Durchgang</h3>
     <div class="group"><button class="link" data-finish>${icon('archive')} Durchgang abschließen</button></div>
     <p class="hint">Archiviert alle Einträge und beginnt einen neuen Durchgang mit denselben Pflanzen. Alte Durchgänge bleiben im Verlauf lesbar.</p>
@@ -368,8 +389,13 @@ function openSheet(type, entry = null) {
     const lc = [...runEntries()].sort(byTsDesc).find(e => e.type === 'climate')?.data;
     const t = d.temp ?? lc?.temp ?? 24, h = d.rh ?? lc?.rh ?? 60;
     body = `<div class="group"><div class="field col wheel-field"><div class="wheels">${wheelCol('temp', 'Temperatur', t, { min: 10, max: 40, step: 0.5, dec: 1, unit: '°C' })}${wheelCol('rh', 'Luftfeuchte', h, { min: 15, max: 95, step: 1, dec: 0, unit: '%' })}</div></div>
-      <div class="field"><span class="lbl">VPD</span><span class="total" id="vpd-live">${fmtKpa(vpd(t, h))} kPa</span></div></div>
-      <p class="hint sheet-hint">Berechnet mit einer Blatttemperatur 2 °C unter der Lufttemperatur. Üblich sind 0,4–0,8 kPa für Keimlinge, 0,8–1,2 in der Vegetation und 1,2–1,6 in der Blüte.</p>`;
+      <div class="field"><span class="lbl">VPD</span><span class="total" id="vpd-live">${fmtKpa(vpd(t, h, leafOffset()))} kPa</span></div></div>
+      <p class="hint sheet-hint">Berechnet mit einem Blatt ${fmtNum(leafOffset())} °C kühler als die Luft (einstellbar unter Mehr). Üblich sind 0,4–0,8 kPa für Keimlinge, 0,8–1,2 in der Vegetation und 1,2–1,6 in der Blüte.</p>
+      <details class="group" data-ppfd ${d.ppfd != null ? 'open' : ''}><summary>Licht gemessen (PPFD)</summary>
+        <div class="field col wheel-field"><span class="lbl">PPFD in µmol/m²/s</span><div class="wheel" data-min="0" data-max="1500" data-step="25" data-unit="" aria-label="PPFD"><input type="hidden" name="ppfd" value="${d.ppfd ?? lastPpfd()}"></div></div>
+        <div class="field"><span class="lbl">DLI bei ${fmtNum(sheetHours())} h</span><span class="total" id="dli-live">${fmtNum(dli(d.ppfd ?? lastPpfd(), sheetHours()))} mol/m²/Tag</span></div>
+      </details>
+      <p class="hint sheet-hint">PPFD in Höhe der Blattspitzen messen, z. B. mit einem PAR-Messgerät oder einer Licht-App. Die Lichtdauer kommt aus „Umgebung“, sonst gilt der typische Wert der Phase.</p>`;
   } else if (type === 'milestone') {
     body = `<div class="group checks">${Object.entries(KINDS).map(([k, v]) => `<label class="field"><span class="lbl"><span class="tile" style="--t:${PHASES[k].color}">${icon(PHASES[k].icon)}</span>${v}</span><input type="radio" name="kind" value="${k}" ${d.kind === k ? 'checked' : ''} required><span class="tick">${icon('check')}</span></label>`).join('')}</div>`;
   } else if (type === 'photo') {
@@ -394,6 +420,15 @@ function selectedPlantIds(form) {
   const ids = [...form.querySelectorAll('input[name=plant]:checked')].map(i => i.value);
   return ids.length ? ids : activePlants().map(p => p.id);
 }
+// Für das Klima-Fenster: letzte PPFD-Messung und Lichtdauer der ersten aktiven Pflanze
+const lastPpfd = () => [...runEntries()].sort(byTsDesc).find(e => e.type === 'climate' && e.data.ppfd != null)?.data.ppfd ?? 400;
+function sheetHours() {
+  const p = activePlants()[0];
+  if (!p) return 18;
+  const entries = runEntries();
+  return lightHours(currentEnv(p, entries), phases(p, entries).at(-1)?.kind) ?? 18;
+}
+
 // Ein Rad in einer Spalte (für zwei Räder nebeneinander)
 const wheelCol = (name, label, val, { min, max, step, dec, unit }) =>
   `<div class="wheel-col"><span>${label}</span><div class="wheel" data-min="${min}" data-max="${max}" data-step="${step}" data-dec="${dec}" data-unit="${unit}" aria-label="${label}"><input type="hidden" name="${name}" value="${val}"></div></div>`;
@@ -408,7 +443,7 @@ function lastDose() {
 const doseField = (value) => `<div class="field col wheel-field"><span class="lbl">Dosis</span><div class="wheel" data-min="0" data-max="${Math.max(10, Math.ceil(+value || 0))}" data-step="0.5" data-dec="1" data-unit="ml/l" aria-label="Dosis"><input type="hidden" name="dose" value="${value ?? lastDose()}"></div></div>`;
 
 // Neuer Wert: Beleuchtung und Lampenabstand über ein Zahlenrad, Topfgröße als Zahl
-const WHEELS = { light: { min: 0, max: 100, step: 10, start: 50 }, lamp: { min: 10, max: 100, step: 5, start: 40 } };
+const WHEELS = { light: { min: 0, max: 100, step: 10, start: 50 }, lamp: { min: 10, max: 100, step: 5, start: 40 }, hours: { min: 0, max: 24, step: 1, start: 18 } };
 function toField(param, value) {
   const w = WHEELS[param];
   if (w) {
@@ -473,6 +508,7 @@ async function submitSheet(form) {
     data = { kind };
   } else if (type === 'climate') {
     data = { temp: num('temp'), rh: num('rh') };
+    if (form.querySelector('details[data-ppfd]')?.open) data.ppfd = num('ppfd');
   } else if (type === 'photo') {
     if (entry) data = entry.data;
     else {
@@ -616,7 +652,14 @@ document.addEventListener('input', (ev) => {
     clearTimeout(startSaveTimer); startSaveTimer = setTimeout(save, 400);
     return;
   }
-  if (form && (t.name === 'temp' || t.name === 'rh')) $('#vpd-live').textContent = `${fmtKpa(vpd(+form.temp.value, +form.rh.value))} kPa`;
+  if (form && (t.name === 'temp' || t.name === 'rh')) $('#vpd-live').textContent = `${fmtKpa(vpd(+form.temp.value, +form.rh.value, leafOffset()))} kPa`;
+  if (form && t.name === 'ppfd') $('#dli-live').textContent = `${fmtNum(dli(+t.value, sheetHours()))} mol/m²/Tag`;
+  if (t.dataset.settingWheel && t.closest('.wheel')?.dataset.live) {
+    S.settings = { ...(S.settings ?? {}), [t.dataset.settingWheel]: parseFloat(t.value) };
+    $(`#v-set-${t.dataset.settingWheel}`).textContent = `${fmtNum(parseFloat(t.value))} °C`;
+    clearTimeout(startSaveTimer); startSaveTimer = setTimeout(save, 400);
+    return;
+  }
   if (form && (t.name === 'top' || t.name === 'bottom')) $('#total').textContent = fmtL((+form.top.value || 0) + (+form.bottom.value || 0));
 });
 document.addEventListener('change', async (ev) => {

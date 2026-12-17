@@ -11,7 +11,7 @@ Pflegetagebuch für bis zu zwei Pflanzen, als Web-App für den iPhone-Home-Bilds
 ## Was die App kann
 
 - **Gießen** mit Menge von oben und von unten, optional mit Dünger.
-- **Klima** (Temperatur, Luftfeuchte, VPD mit Zielbereich je Phase), optional **pH und EC** beim Gießen.
+- **Klima** (Temperatur, Luftfeuchte, VPD mit Zielbereich je Phase, optional PPFD mit DLI), optional **pH und EC** beim Gießen.
 - **Düngen**, **Umgebung geändert** (Beleuchtung, Topfgröße, Lampenabstand), **Meilenstein** (Samen gesetzt, gekeimt, Vegetation, Blüte, Ernte), **Foto**, **Notiz**.
 - Startseite mit dem Tag der aktuellen Phase (z. B. „15. Tag der Vegetationsphase“ oder „15. Blütetag“), einer Leiste aller bisherigen Phasen, dem durchschnittlichen Gießintervall in dieser Phase, wann wieder gegossen werden sollte, und „zuletzt gegossen“ pro Pflanze. Die aktuelle Phase ist immer der jüngste Meilenstein.
 - Verlauf mit Filtern, Gießgrafik pro Woche, Durchgänge abschließen und archivieren.

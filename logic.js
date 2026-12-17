@@ -106,12 +106,30 @@ export function vpdRating(value, phase) {
   return value < r[0] ? 'low' : value > r[1] ? 'high' : 'ok';
 }
 
-// Letzte Messwerte einer Pflanze: Klima-Eintrag und pH/EC aus dem Gießen
-export function latestMeasures(plant, entries) {
-  const clim = forPlant(entries, 'climate', plant.id).pop();
+// ---------- Licht ----------
+// DLI (mol/m²/Tag) = PPFD (µmol/m²/s) × Stunden × 3600 / 1.000.000
+export function dli(ppfd, hours) {
+  if (ppfd == null || hours == null) return null;
+  return Math.round(ppfd * hours * 0.0036 * 10) / 10;
+}
+// Übliche Home-Grow-Richtwerte; ohne eingetragene Lichtdauer gilt der typische Lichtzyklus der Phase
+export const DLI_TARGET = { seed: [10, 20], germ: [10, 20], veg: [20, 40], flower: [26, 41], harvest: null };
+export const PHOTOPERIOD = { seed: 18, germ: 18, veg: 18, flower: 12, harvest: null };
+export function dliRating(value, phase) {
+  const r = DLI_TARGET[phase];
+  if (value == null || !r) return null;
+  return value < r[0] ? 'low' : value > r[1] ? 'high' : 'ok';
+}
+
+// Letzte Messwerte einer Pflanze: Klima-Eintrag, letzte PPFD-Messung und pH/EC aus dem Gießen
+export function latestMeasures(plant, entries, leafOffset = 2) {
+  const clims = forPlant(entries, 'climate', plant.id);
+  const clim = clims.filter(x => x.data.temp != null).pop();
+  const light = clims.filter(x => x.data.ppfd != null).pop();
   const water = forPlant(entries, 'water', plant.id).filter(x => x.data.ph != null || x.data.ec != null).pop();
   return {
-    climate: clim ? { ts: clim.ts, temp: clim.data.temp, rh: clim.data.rh, vpd: vpd(clim.data.temp, clim.data.rh) } : null,
+    climate: clim ? { ts: clim.ts, temp: clim.data.temp, rh: clim.data.rh, vpd: vpd(clim.data.temp, clim.data.rh, leafOffset) } : null,
+    light: light ? { ts: light.ts, ppfd: light.data.ppfd } : null,
     water: water ? { ts: water.ts, ph: water.data.ph ?? null, ec: water.data.ec ?? null } : null,
   };
 }

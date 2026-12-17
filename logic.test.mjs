@@ -140,5 +140,25 @@ test('latestMeasures: last climate entry and last watering that has pH/EC', () =
   const m = latestMeasures(luna, entries);
   assert.deepEqual(m.climate, { ts: '2026-10-12T10:00:00', temp: 25, rh: 60, vpd: 0.91 });
   assert.deepEqual(m.water, { ts: '2026-10-11T10:00:00', ph: 6.2, ec: 1.4 });
-  assert.deepEqual(latestMeasures(mira, entries), { climate: null, water: null });
+  assert.deepEqual(latestMeasures(mira, entries), { climate: null, light: null, water: null });
+  assert.equal(latestMeasures(luna, entries, 0).climate.vpd, vpd(25, 60, 0));
+});
+
+import { dli, dliRating } from './logic.js';
+
+test('dli: PPFD × hours × 0.0036, rated against the phase', () => {
+  assert.equal(dli(500, 18), 32.4);
+  assert.equal(dli(750, 12), 32.4);
+  assert.equal(dli(null, 18), null);
+  assert.equal(dliRating(32.4, 'veg'), 'ok');
+  assert.equal(dliRating(45, 'flower'), 'high');
+  assert.equal(dliRating(8, 'germ'), 'low');
+});
+
+test('latestMeasures: PPFD comes from the latest climate entry that has it', () => {
+  const entries = [
+    e('2026-10-10T10:00:00', 'climate', ['p1'], { temp: 24, rh: 55, ppfd: 400 }),
+    e('2026-10-12T10:00:00', 'climate', ['p1'], { temp: 25, rh: 60 }),
+  ];
+  assert.deepEqual(latestMeasures(luna, entries).light, { ts: '2026-10-10T10:00:00', ppfd: 400 });
 });
