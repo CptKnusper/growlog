@@ -321,10 +321,9 @@ function openSheet(type, entry = null) {
   let body = '';
   if (type === 'water') {
     const last = entry ? d : (lastWaterAmounts(runEntries()) ?? { top: 1, bottom: 0 });
-    const stepper = (name, val) => `<div class="stepper"><button type="button" data-step="-0.1" data-for="${name}">−</button><input type="number" name="${name}" value="${(+val).toFixed(1)}" step="0.1" min="0" inputmode="decimal"><button type="button" data-step="0.1" data-for="${name}">+</button></div>`;
     const products = [...new Set(S.entries.flatMap(e => [e.data.feed?.product, e.type === 'feed' ? e.data.product : null]).filter(Boolean))];
-    body = `<div class="group"><div class="field"><label class="lbl">Von oben</label>${stepper('top', last.top)}</div>
-      <div class="field"><label class="lbl">Von unten</label>${stepper('bottom', last.bottom)}</div>
+    const wcol = (name, label, val) => `<div class="wheel-col"><span>${label}</span><div class="wheel" data-min="0" data-max="${Math.max(5, Math.ceil(+val || 0))}" data-step="0.1" data-dec="1" data-unit="l" aria-label="${label}"><input type="hidden" name="${name}" value="${(+val).toFixed(1)}"></div></div>`;
+    body = `<div class="group"><div class="field col wheel-field"><div class="wheels">${wcol('top', 'Von oben', last.top)}${wcol('bottom', 'Von unten', last.bottom)}</div></div>
       <div class="field"><span class="lbl">Gesamt</span><span class="total" id="total">${fmtL(last.top + last.bottom)}</span></div></div>
       <details class="group" ${d.feed ? 'open' : ''}><summary>Mit Dünger</summary>
         <div class="field"><label class="lbl">Produkt</label><input name="product" list="products" value="${esc(d.feed?.product ?? '')}" placeholder="Name"><datalist id="products">${products.map(p => `<option value="${esc(p)}">`).join('')}</datalist></div>
@@ -353,7 +352,7 @@ function openSheet(type, entry = null) {
     </form>`;
   document.body.classList.add('sheet-open');
   refreshEnvFrom();
-  wheel($('#sheet .wheel'));
+  document.querySelectorAll('#sheet .wheel').forEach(wheel);
   hydratePhotos();
 }
 function closeSheet() { ui.sheet = null; document.body.classList.remove('sheet-open'); }

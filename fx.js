@@ -238,7 +238,8 @@ export function wheel(root) {
   const min = +root.dataset.min, max = +root.dataset.max, step = +root.dataset.step || 1, unit = root.dataset.unit || '';
   const input = root.querySelector('input');
   const values = []; for (let v = min; v <= max + 1e-9; v += step) values.push(Math.round(v * 100) / 100);
-  const fmt = (v) => v.toLocaleString('de-AT');
+  const dec = +root.dataset.dec || 0;
+  const fmt = (v) => v.toLocaleString('de-AT', { minimumFractionDigits: dec, maximumFractionDigits: dec });
   root.insertAdjacentHTML('beforeend', `<div class="wheel-band"></div><div class="wheel-list">${values.map(v => `<div class="wheel-item">${fmt(v)}</div>`).join('')}</div>${unit ? `<span class="wheel-unit">${unit}</span>` : ''}`);
   const list = root.querySelector('.wheel-list'), items = [...list.children];
   Object.assign(root, { tabIndex: 0 });

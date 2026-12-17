@@ -294,3 +294,8 @@ body.sheet-open .fab { opacity: 0; transform: scale(.4); }
 .wheel-item { height: 36px; line-height: 36px; text-align: center; scroll-snap-align: center; font-size: 22px; letter-spacing: .35px; color: var(--sec); font-variant-numeric: tabular-nums; cursor: pointer; backface-visibility: hidden; will-change: transform; }
 .wheel-item.on { color: var(--label); font-weight: 500; }
 .wheel-unit { position: absolute; top: 72px; left: calc(50% + 22px); height: 36px; line-height: 36px; font-size: 22px; color: var(--label); pointer-events: none; }
+/* Zwei Räder nebeneinander (Gießen: oben/unten) */
+.wheels { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.wheel-col > span { display: block; text-align: center; color: var(--sec); font-size: .7647rem; margin-bottom: 2px; }
+.wheels .wheel { margin: 0; }
+.wheels .wheel-unit { left: calc(50% + 26px); }
