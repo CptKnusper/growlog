@@ -51,10 +51,11 @@ export function toast(msg, { action, duration = 2600 } = {}) {
 
 // ---------- Action Sheet statt confirm()/alert() ----------
 // actions: [{ label, value, role: 'destructive' | 'default' }]; cancel: Text oder null. Ergebnis: value oder null.
-export function askSheet({ title = '', message = '', actions = [], cancel = 'Abbrechen' }) {
+// html: vertrauenswürdiger, von der App erzeugter Inhalt (z. B. eine Erklärung mit Liste)
+export function askSheet({ title = '', message = '', html = '', actions = [], cancel = 'Abbrechen' }) {
   document.querySelector('.dlg')?.remove();
   const root = el('div', 'dlg');
-  const head = title || message ? `<div class="dlg-head">${title ? `<b>${escHtml(title)}</b>` : ''}${message ? `<p>${escHtml(message)}</p>` : ''}</div>` : '';
+  const head = (title || message ? `<div class="dlg-head">${title ? `<b>${escHtml(title)}</b>` : ''}${message ? `<p>${escHtml(message)}</p>` : ''}</div>` : '') + (html ? `<div class="dlg-body">${html}</div>` : '');
   root.innerHTML = `<div class="dlg-scrim"></div><div class="dlg-panel" role="alertdialog" aria-modal="true" ${title ? 'aria-label="' + escHtml(title) + '"' : ''}>
     <div class="dlg-group">${head}${actions.map((a, i) => `<button type="button" class="dlg-btn ${a.role === 'destructive' ? 'destructive' : ''} ${a.bold ? 'bold' : ''}" data-i="${i}">${escHtml(a.label)}</button>`).join('')}</div>
     ${cancel ? `<button type="button" class="dlg-btn dlg-cancel" data-i="-1">${escHtml(cancel)}</button>` : ''}</div>`;

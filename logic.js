@@ -133,3 +133,32 @@ export function latestMeasures(plant, entries, leafOffset = 2) {
     water: water ? { ts: water.ts, ph: water.data.ph ?? null, ec: water.data.ec ?? null } : null,
   };
 }
+
+// ---------- Wege in den Zielbereich ----------
+// Welche Luftfeuchte ergibt bei Temperatur t den VPD v?  (RH = (SVP(Blatt) − VPD) / SVP(Luft))
+export function rhForVpd(t, v, leafOffset = 2) {
+  return Math.max(0, Math.min(100, (svp(t - leafOffset) - v) / svp(t) * 100));
+}
+// Welche Temperatur ergibt bei Luftfeuchte rh den VPD v? (VPD steigt mit der Temperatur → Bisektion)
+export function tempForVpd(rh, v, leafOffset = 2) {
+  let lo = 0, hi = 45;
+  if (vpd(hi, rh, leafOffset) < v || vpd(lo, rh, leafOffset) > v) return null;
+  for (let i = 0; i < 40; i++) { const m = (lo + hi) / 2; if (svp(m - leafOffset) - svp(m) * rh / 100 < v) lo = m; else hi = m; }
+  return (lo + hi) / 2;
+}
+// Konkrete Zielwerte für Luftfeuchte bzw. Temperatur, damit der VPD in den Bereich der Phase kommt
+export function vpdAdvice(temp, rh, phase, leafOffset = 2) {
+  const r = VPD_TARGET[phase];
+  if (!r) return null;
+  const rhRange = [rhForVpd(temp, r[1], leafOffset), rhForVpd(temp, r[0], leafOffset)].map(Math.round);
+  const tLo = tempForVpd(rh, r[0], leafOffset), tHi = tempForVpd(rh, r[1], leafOffset);
+  const round = (x) => x == null ? null : Math.round(x * 2) / 2;
+  return { target: r, rh: rhRange, temp: [round(tLo), round(tHi)] };
+}
+// PPFD, die bei gegebener Lichtdauer den DLI-Zielbereich trifft
+export function dliAdvice(hours, phase) {
+  const r = DLI_TARGET[phase];
+  if (!r || !hours) return null;
+  const ppfd = r.map(d => Math.round(d / (hours * 0.0036) / 25) * 25);
+  return { target: r, ppfd };
+}

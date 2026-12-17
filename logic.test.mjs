@@ -162,3 +162,21 @@ test('latestMeasures: PPFD comes from the latest climate entry that has it', () 
   ];
   assert.deepEqual(latestMeasures(luna, entries).light, { ts: '2026-10-10T10:00:00', ppfd: 400 });
 });
+
+import { rhForVpd, tempForVpd, vpdAdvice, dliAdvice } from './logic.js';
+
+test('vpdAdvice: humidity and temperature that bring VPD into the phase range', () => {
+  // Rechenprobe: die gefundenen Werte ergeben wieder den Ziel-VPD
+  assert.ok(Math.abs(vpd(27, rhForVpd(27, 1.2)) - 1.2) < 0.01);
+  assert.ok(Math.abs(vpd(tempForVpd(43, 0.8), 43) - 0.8) < 0.01);
+  const a = vpdAdvice(27, 43, 'veg');
+  assert.deepEqual(a.target, [0.8, 1.2]);
+  assert.ok(a.rh[0] > 43 && a.rh[1] > a.rh[0]);          // Luftfeuchte muss rauf
+  assert.ok(a.temp[1] < 27 && a.temp[0] < a.temp[1]);    // oder Temperatur runter
+  assert.equal(vpdAdvice(27, 43, 'harvest'), null);
+});
+
+test('dliAdvice: PPFD range for the DLI target at the given hours', () => {
+  assert.deepEqual(dliAdvice(18, 'veg'), { target: [20, 40], ppfd: [300, 625] });
+  assert.deepEqual(dliAdvice(12, 'flower'), { target: [26, 41], ppfd: [600, 950] });
+});
