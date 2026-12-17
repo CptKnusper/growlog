@@ -240,7 +240,9 @@ export function wheel(root) {
   const values = []; for (let v = min; v <= max + 1e-9; v += step) values.push(Math.round(v * 100) / 100);
   const dec = +root.dataset.dec || 0;
   const fmt = (v) => v.toLocaleString('de-AT', { minimumFractionDigits: dec, maximumFractionDigits: dec });
-  root.insertAdjacentHTML('beforeend', `<div class="wheel-band"></div><div class="wheel-list">${values.map(v => `<div class="wheel-item">${fmt(v)}</div>`).join('')}</div>${unit ? `<span class="wheel-unit">${unit}</span>` : ''}`);
+  // Einheit rechts neben die längste Zahl setzen (22px-Ziffern ≈ 12,5px breit)
+  const longest = Math.max(...values.map(v => fmt(v).length));
+  root.insertAdjacentHTML('beforeend', `<div class="wheel-band"></div><div class="wheel-list">${values.map(v => `<div class="wheel-item">${fmt(v)}</div>`).join('')}</div>${unit ? `<span class="wheel-unit" style="left: calc(50% + ${Math.round(longest * 6.3 + 6)}px)">${unit}</span>` : ''}`);
   const list = root.querySelector('.wheel-list'), items = [...list.children];
   Object.assign(root, { tabIndex: 0 });
   root.setAttribute('role', 'slider');

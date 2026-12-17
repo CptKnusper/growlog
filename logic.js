@@ -90,3 +90,28 @@ export function nextWater(plant, entries, since = null, now = new Date()) {
   const due = localMidnight(all.at(-1).ts); due.setDate(due.getDate() + every);
   return { daysLeft: every - sinceLast, every, basis, date: isoDate(due) };
 }
+
+// ---------- Klima ----------
+// Sättigungsdampfdruck in kPa (Tetens). VPD mit Blatt etwas kühler als die Luft (Standard: 2 °C).
+const svp = (t) => 0.6108 * Math.exp((17.27 * t) / (t + 237.3));
+export function vpd(temp, rh, leafOffset = 2) {
+  if (temp == null || rh == null) return null;
+  return Math.round(Math.max(0, svp(temp - leafOffset) - svp(temp) * rh / 100) * 100) / 100;
+}
+// Übliche Zielbereiche je Phase (kPa)
+export const VPD_TARGET = { seed: [0.4, 0.8], germ: [0.4, 0.8], veg: [0.8, 1.2], flower: [1.2, 1.6], harvest: null };
+export function vpdRating(value, phase) {
+  const r = VPD_TARGET[phase];
+  if (value == null || !r) return null;
+  return value < r[0] ? 'low' : value > r[1] ? 'high' : 'ok';
+}
+
+// Letzte Messwerte einer Pflanze: Klima-Eintrag und pH/EC aus dem Gießen
+export function latestMeasures(plant, entries) {
+  const clim = forPlant(entries, 'climate', plant.id).pop();
+  const water = forPlant(entries, 'water', plant.id).filter(x => x.data.ph != null || x.data.ec != null).pop();
+  return {
+    climate: clim ? { ts: clim.ts, temp: clim.data.temp, rh: clim.data.rh, vpd: vpd(clim.data.temp, clim.data.rh) } : null,
+    water: water ? { ts: water.ts, ph: water.data.ph ?? null, ec: water.data.ec ?? null } : null,
+  };
+}

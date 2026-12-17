@@ -115,3 +115,30 @@ test('nextWater: last watering + rounded phase interval, falls back to whole his
   assert.equal(nextWater(luna, entries, '2026-10-10T00:00:00', now).basis, 'all');
   assert.equal(nextWater(mira, entries, null, now), null);
 });
+
+import { vpd, vpdRating, latestMeasures } from './logic.js';
+
+test('vpd: plausible kPa with leaf 2 °C cooler, rating against phase range', () => {
+  assert.equal(vpd(25, 60), 0.91); // Luft-VPD wäre 1,27; Blatt 2 °C kühler
+  assert.equal(vpd(26, 50), 1.3);
+  assert.equal(vpd(22, 80), 0.22);
+  assert.equal(vpd(null, 50), null);
+  assert.equal(vpdRating(0.88, 'veg'), 'ok');
+  assert.equal(vpdRating(0.6, 'veg'), 'low');
+  assert.equal(vpdRating(1.3, 'veg'), 'high');
+  assert.equal(vpdRating(1.3, 'flower'), 'ok');
+  assert.equal(vpdRating(1, 'harvest'), null);
+});
+
+test('latestMeasures: last climate entry and last watering that has pH/EC', () => {
+  const entries = [
+    e('2026-10-10T10:00:00', 'climate', ['p1'], { temp: 24, rh: 55 }),
+    e('2026-10-12T10:00:00', 'climate', ['p1'], { temp: 25, rh: 60 }),
+    e('2026-10-11T10:00:00', 'water', ['p1'], { top: 0.2, bottom: 0, ph: 6.2, ec: 1.4 }),
+    e('2026-10-13T10:00:00', 'water', ['p1'], { top: 0.2, bottom: 0 }),
+  ];
+  const m = latestMeasures(luna, entries);
+  assert.deepEqual(m.climate, { ts: '2026-10-12T10:00:00', temp: 25, rh: 60, vpd: 0.91 });
+  assert.deepEqual(m.water, { ts: '2026-10-11T10:00:00', ph: 6.2, ec: 1.4 });
+  assert.deepEqual(latestMeasures(mira, entries), { climate: null, water: null });
+});
