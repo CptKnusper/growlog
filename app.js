@@ -445,9 +445,11 @@ function openSheet(type, entry = null) {
       <p class="hint sheet-hint">Berechnet mit einem Blatt ${fmtNum(leafOffset())} °C kühler als die Luft (einstellbar unter Mehr). Üblich sind 0,4–0,8 kPa für Keimlinge, 0,8–1,2 in der Vegetation und 1,2–1,6 in der Blüte.</p>
       <details class="group" data-ppfd ${d.ppfd != null ? 'open' : ''}><summary>Licht gemessen (PPFD)</summary>
         <div class="field col wheel-field"><span class="lbl">PPFD in µmol/m²/s</span><div class="wheel" data-min="0" data-max="1500" data-step="25" data-unit="" aria-label="PPFD"><input type="hidden" name="ppfd" value="${d.ppfd ?? lastPpfd()}"></div></div>
-        <div class="field"><span class="lbl">DLI bei ${fmtNum(sheetHours())} h</span><span class="total" id="dli-live">${fmtNum(dli(d.ppfd ?? lastPpfd(), sheetHours()))} mol/m²/Tag</span></div>
+        <button type="button" class="field pick-row" data-expand="sheet-hours" aria-expanded="false" aria-controls="x-sheet-hours"><span class="lbl">Lichtdauer</span><span class="val" id="v-sheet-hours">${fmtNum(sheetHours())} h${sheetHoursSet() ? '' : '<small>angenommen, tippen zum Ändern</small>'}</span></button>
+        <div class="expand" id="x-sheet-hours"><div><div class="wheel" data-min="0" data-max="24" data-step="1" data-unit="h" aria-label="Lichtdauer"><input type="hidden" name="hours_set" value="${sheetHours()}"></div></div></div>
+        <div class="field"><span class="lbl">DLI</span><span class="total" id="dli-live">${fmtNum(dli(d.ppfd ?? lastPpfd(), sheetHours()))} mol/m²/Tag</span></div>
       </details>
-      <p class="hint sheet-hint">PPFD in Höhe der Blattspitzen messen, z. B. mit einem PAR-Messgerät oder einer Licht-App. Die Lichtdauer kommt aus „Umgebung“, sonst gilt der typische Wert der Phase.</p>`;
+      <p class="hint sheet-hint">PPFD in Höhe der Blattspitzen messen, z. B. mit einem PAR-Messgerät oder einer Licht-App. Änderst du hier die Lichtdauer, wird das auch als Umgebung-Eintrag gespeichert und gilt ab dann überall.</p>`;
   } else if (type === 'milestone') {
     body = `<div class="group checks">${Object.entries(KINDS).map(([k, v]) => `<label class="field"><span class="lbl"><span class="tile" style="--t:${PHASES[k].color}">${icon(PHASES[k].icon)}</span>${v}</span><input type="radio" name="kind" value="${k}" ${d.kind === k ? 'checked' : ''} required><span class="tick">${icon('check')}</span></label>`).join('')}</div>`;
   } else if (type === 'photo') {
@@ -474,6 +476,11 @@ function selectedPlantIds(form) {
 }
 // Für das Klima-Fenster: letzte PPFD-Messung und Lichtdauer der ersten aktiven Pflanze
 const lastPpfd = () => [...runEntries()].sort(byTsDesc).find(e => e.type === 'climate' && e.data.ppfd != null)?.data.ppfd ?? 400;
+// Ist die Lichtdauer für die erste aktive Pflanze eingetragen (oder nur angenommen)?
+function sheetHoursSet() {
+  const p = activePlants()[0];
+  return p ? currentEnv(p, runEntries()).hours != null : false;
+}
 function sheetHours() {
   const p = activePlants()[0];
   if (!p) return 18;
@@ -573,6 +580,12 @@ async function submitSheet(form) {
   }
   const note = String(f.get('note') ?? '').trim() || null;
   const ts = String(f.get('ts')).slice(0, 16);
+  if (type === 'climate' && form.querySelector('#x-sheet-hours .wheel')?.dataset.live) {
+    const to = num('hours_set');
+    const changed = plantIds.filter(id => currentEnv(S.plants.find(p => p.id === id), runEntries()).hours !== to);
+    if (changed.length) S.entries.push({ id: uid(), runId: S.currentRunId, ts, plantIds: changed, type: 'env',
+      data: { param: 'hours', to, from: Object.fromEntries(changed.map(id => [id, currentEnv(S.plants.find(p => p.id === id), runEntries()).hours ?? null])) }, note: null });
+  }
   if (entry) Object.assign(entry, { ts, plantIds, data, note });
   else { const id = uid(); S.entries.push({ id, runId: S.currentRunId, ts, plantIds, type, data, note }); ui.flash = id; }
   await save();
@@ -706,7 +719,11 @@ document.addEventListener('input', (ev) => {
     return;
   }
   if (form && (t.name === 'temp' || t.name === 'rh')) $('#vpd-live').textContent = `${fmtKpa(vpd(+form.temp.value, +form.rh.value, leafOffset()))} kPa`;
-  if (form && t.name === 'ppfd') $('#dli-live').textContent = `${fmtNum(dli(+t.value, sheetHours()))} mol/m²/Tag`;
+  if (form && (t.name === 'ppfd' || t.name === 'hours_set')) {
+    const h = +form.hours_set.value;
+    $('#dli-live').textContent = `${fmtNum(dli(+form.ppfd.value, h))} mol/m²/Tag`;
+    if (t.name === 'hours_set' && t.closest('.wheel')?.dataset.live) $('#v-sheet-hours').textContent = `${fmtNum(h)} h`;
+  }
   if (t.dataset.settingWheel && t.closest('.wheel')?.dataset.live) {
     S.settings = { ...(S.settings ?? {}), [t.dataset.settingWheel]: parseFloat(t.value) };
     $(`#v-set-${t.dataset.settingWheel}`).textContent = `${fmtNum(parseFloat(t.value))} °C`;
