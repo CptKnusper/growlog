@@ -107,6 +107,7 @@ const isCurrent = () => ui.runId === S.currentRunId;
 function render() {
   const view = { home, history, chart, more }[ui.tab]();
   $('#view').innerHTML = view;
+  $('#navbar').textContent = { home: 'Heute', history: 'Verlauf', chart: 'Grafik', more: 'Mehr' }[ui.tab];
   $('#tabs').innerHTML = [['home', 'Heute', 'home'], ['history', 'Verlauf', 'list'], ['chart', 'Grafik', 'chart'], ['more', 'Mehr', 'more']]
     .map(([id, label, ic]) => `<button class="tab ${ui.tab === id ? 'on' : ''}" data-tab="${id}">${icon(ic)}${label}</button>`).join('');
   hydratePhotos();
@@ -134,19 +135,18 @@ function plantCard(p, entries) {
   const hero = !cur
     ? `<div class="hero">${name}<p class="empty">Setze einen Meilenstein wie „Samen gesetzt“ oder „Gekeimt“. Ab dann zählt die App die Tage der aktuellen Phase.</p>
        <button class="btn tinted" data-new="milestone">${icon('flag')} Meilenstein setzen</button></div>`
-    : `<div class="hero" style="--ph:${PHASES[cur.kind].color}">${name}
+    : `<div class="hero">${name}
        <div class="count"><span class="n">${cur.days}.</span><span class="what">${PHASES[cur.kind].day}</span></div>
        ${phaseStrip(ph)}</div>`;
   const iv = waterInterval(p, entries, cur?.start);
   const interval = iv.avg != null
-    ? row('repeat', 'var(--blue)', 'Gießintervall', `alle ${fmtNum(iv.avg)} ${iv.avg === 1 ? 'Tag' : 'Tage'}`, `${iv.count}× in dieser Phase`)
-    : row('repeat', 'var(--blue)', 'Gießintervall', '–', iv.count ? 'ab dem 2. Gießen' : 'noch nicht gegossen');
+    ? row('repeat', 'var(--ph)', 'Gießintervall', `alle ${fmtNum(iv.avg)} ${iv.avg === 1 ? 'Tag' : 'Tage'}`, `${iv.count}× in dieser Phase`)
+    : row('repeat', 'var(--ph)', 'Gießintervall', '–', iv.count ? 'ab dem 2. Gießen' : 'noch nicht gegossen');
   const water = s.lastWater
-    ? row('droplet', 'var(--cyan)', 'Gegossen', s.lastWater.daysAgo === 0 ? 'heute' : s.lastWater.daysAgo === 1 ? 'gestern' : `vor ${s.lastWater.daysAgo} Tagen`, fmtL(s.lastWater.liters))
-    : row('droplet', 'var(--cyan)', 'Gegossen', 'noch nie');
-  const tints = { light: 'var(--yellow)', pot: 'var(--brown)', lamp: 'var(--indigo)' };
-  const env = Object.keys(PARAMS).filter(k => s.env[k] != null).map(k => row(PARAMS[k].icon, tints[k], PARAMS[k].label, `${fmtNum(s.env[k])} ${PARAMS[k].unit}`)).join('');
-  return `<article class="group plant" style="--pc:${plantColor(p)}">${hero}${interval}${water}${env}</article>`;
+    ? row('droplet', 'var(--ph)', 'Gegossen', s.lastWater.daysAgo === 0 ? 'heute' : s.lastWater.daysAgo === 1 ? 'gestern' : `vor ${s.lastWater.daysAgo} Tagen`, fmtL(s.lastWater.liters))
+    : row('droplet', 'var(--ph)', 'Gegossen', 'noch nie');
+  const env = Object.keys(PARAMS).filter(k => s.env[k] != null).map(k => row(PARAMS[k].icon, 'var(--ph)', PARAMS[k].label, `${fmtNum(s.env[k])} ${PARAMS[k].unit}`)).join('');
+  return `<article class="group plant" style="--pc:${plantColor(p)};--ph:${cur ? PHASES[cur.kind].color : 'var(--accent)'}">${hero}${interval}${water}${env}</article>`;
 }
 
 function entryTitle(e) {
@@ -171,8 +171,7 @@ function entryRow(e) {
   const note = e.type !== 'note' && e.note ? esc(e.note) : '';
   const subline = [sub, who, note].filter(Boolean).join(' · ');
   const ic = e.type === 'photo' ? `<img data-photo="${e.data.photoId}" alt="">` : icon(TYPES[e.type].icon);
-  const tint = e.type === 'milestone' ? (PHASES[e.data.kind]?.color ?? 'var(--green)') : `var(--t-${e.type})`;
-  return `<button class="row" data-entry="${e.id}"><span class="ic" style="--t:${tint}">${ic}</span><span class="body"><span class="t">${title}<small>${subline}</small></span><time>${fmtTime(e.ts)}</time></span></button>`;
+  return `<button class="row" data-entry="${e.id}"><span class="ic">${ic}</span><span class="body"><span class="t">${title}<small>${subline}</small></span><time>${fmtTime(e.ts)}</time></span></button>`;
 }
 function feed(entries) {
   let out = '', open = '';
@@ -193,7 +192,7 @@ function home() {
     <section class="plants">${plants.map(p => plantCard(p, entries)).join('')}</section>
     <section class="acts">
       <button class="btn" data-new="${first[0]}">${icon(first[1].icon)}${first[1].label}</button>
-      <div class="circles">${rest.map(([t, v]) => `<button class="circ" data-new="${t}" style="--t:var(--t-${t})"><span>${icon(v.icon)}</span>${v.label}</button>`).join('')}</div>
+      <div class="circles">${rest.map(([t, v]) => `<button class="circ" data-new="${t}"><span>${icon(v.icon)}</span>${v.label}</button>`).join('')}</div>
     </section>
     <h2 class="title2">Zuletzt</h2>
     <section class="feed">${last.length ? feed(last) : '<div class="nothing">Noch keine Einträge. Tippe oben auf „Gießen“ oder eine andere Aktion.</div>'}</section>`;
@@ -455,7 +454,7 @@ document.addEventListener('click', async (ev) => {
   const t = ev.target.closest('[data-tab],[data-new],[data-entry],[data-close],[data-delete],[data-step],[data-fplant],[data-ftype],[data-week],[data-finish],[data-export],.scrim,.lightbox,img[data-photo]');
   if (!t) return;
   const d = t.dataset;
-  if (d.tab) { ui.tab = d.tab; ui.chartWeek = null; render(); }
+  if (d.tab) { const same = ui.tab === d.tab; ui.tab = d.tab; ui.chartWeek = null; render(); window.scrollTo({ top: 0, behavior: same ? 'smooth' : 'instant' }); }
   else if (d.new) { if (!isCurrent()) { ui.runId = S.currentRunId; render(); } openSheet(d.new); }
   else if (d.entry) { if (!isCurrent()) return toast('Archivierte Durchgänge sind nur lesbar'); const e = S.entries.find(e => e.id === d.entry); openSheet(e.type, e); }
   else if (t.matches('[data-close],.scrim')) closeSheet();
@@ -498,6 +497,10 @@ document.addEventListener('click', (ev) => {
   const img = ev.target.closest('.row img[data-photo]');
   if (img) { ev.stopImmediatePropagation(); document.body.insertAdjacentHTML('beforeend', `<div class="lightbox"><img src="${img.src}" alt=""></div>`); }
 }, true);
+
+// Großer Titel wird beim Scrollen zur kompakten Leiste
+const onScroll = () => document.body.classList.toggle('scrolled', window.scrollY > 44);
+window.addEventListener('scroll', onScroll, { passive: true });
 
 // ---------- Start ----------
 (async () => {

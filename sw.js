@@ -1,4 +1,4 @@
-const CACHE = 'growlog-v2';
+const CACHE = 'growlog-v3';
 const SHELL = ['./', './index.html', './style.css', './app.js', './logic.js', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png'];
 
 self.addEventListener('install', e => {

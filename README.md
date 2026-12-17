@@ -15,6 +15,7 @@ Pflegetagebuch für bis zu zwei Pflanzen, als Web-App für den iPhone-Home-Bilds
 - Startseite mit dem Tag der aktuellen Phase (z. B. „15. Tag der Vegetationsphase“ oder „15. Blütetag“), einer Leiste aller bisherigen Phasen, dem durchschnittlichen Gießintervall in dieser Phase und „zuletzt gegossen“ pro Pflanze. Die aktuelle Phase ist immer der jüngste Meilenstein.
 - Verlauf mit Filtern, Gießgrafik pro Woche, Durchgänge abschließen und archivieren.
 - Sicherung exportieren und importieren (eine JSON-Datei inklusive Fotos).
+- Hell- und Dunkelmodus folgen der iPhone-Einstellung.
 
 ## Sicherung
 
