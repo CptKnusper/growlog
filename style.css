@@ -115,6 +115,8 @@ body.scrolled .hdr { opacity: 0; }
 .hero .name { display: flex; align-items: center; gap: 8px; font-size: 1rem; font-weight: 600; }
 .hero .name span:not(.dot) { margin-left: auto; color: var(--sec); font-weight: 400; font-size: 0.8824rem; font-variant-numeric: tabular-nums; }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--pc); flex: none; }
+.stage-line { margin: -10px 0 16px; color: var(--sec); font-size: .8824rem; letter-spacing: -.24px; }
+.stage-line b { color: var(--ph); font-weight: 600; }
 .count { display: flex; align-items: baseline; flex-wrap: wrap; column-gap: 10px; margin: 14px 0 18px; }
 .count .n { font-family: var(--rounded); font-weight: 700; font-size: min(3.2941rem, 76px); line-height: 1; letter-spacing: -.5px; color: var(--ph); font-variant-numeric: tabular-nums; }
 .count .what { font-family: var(--sf-display); font-size: 1.2941rem; font-weight: 600; letter-spacing: .35px; }

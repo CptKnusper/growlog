@@ -98,10 +98,39 @@ export function vpd(temp, rh, leafOffset = 2) {
   if (temp == null || rh == null) return null;
   return Math.round(Math.max(0, svp(temp - leafOffset) - svp(temp) * rh / 100) * 100) / 100;
 }
-// Übliche Zielbereiche je Phase (kPa)
-export const VPD_TARGET = { seed: [0.4, 0.8], germ: [0.4, 0.8], veg: [0.8, 1.2], flower: [1.2, 1.6], harvest: null };
-export function vpdRating(value, phase) {
-  const r = VPD_TARGET[phase];
+// ---------- Unterphasen mit eigenen Zielen ----------
+// Ergeben sich automatisch aus den Tagen seit dem Keimen bzw. seit Blütebeginn.
+export const STAGES = {
+  seedling: { label: 'Sämling', phase: 'germ', range: 'Tag 1–7 nach dem Keimen', vpd: [0.4, 0.8], dli: [10, 19] },
+  earlyveg: { label: 'Frühes Wachstum', phase: 'veg', range: 'Tag 8–21 nach dem Keimen', vpd: [0.8, 1.0], dli: [19, 29] },
+  lateveg: { label: 'Spätes Wachstum', phase: 'veg', range: 'ab Tag 22 nach dem Keimen bis zur Blüte', vpd: [0.8, 1.0], dli: [29, 42] },
+  stretch: { label: 'Stretch', phase: 'flower', range: 'Blütetag 1–21', vpd: [0.9, 1.1], dli: [26, 35] },
+  peak: { label: 'Hochblüte', phase: 'flower', range: 'ab Blütetag 22', vpd: [1.1, 1.3], dli: [35, 41] },
+};
+const STAGE_NEXT = { seedling: ['earlyveg', 8], earlyveg: ['lateveg', 22], stretch: ['peak', 22] };
+
+// override: im Pflanzencheck neu gewählter Meilenstein (gilt ab heute)
+export function stageFor(plant, entries, now = new Date(), override = null) {
+  const kind = override ?? phases(plant, entries, now).at(-1)?.kind;
+  if (!kind || kind === 'seed' || kind === 'harvest') return null;
+  let key, day;
+  if (kind === 'flower') {
+    const f = override === 'flower' ? null : milestoneDate(plant, entries, 'flower');
+    day = f ? dayNumber(f, now) : 1;
+    key = day <= 21 ? 'stretch' : 'peak';
+  } else {
+    const base = override === 'germ' ? null : (milestoneDate(plant, entries, 'germ') ?? milestoneDate(plant, entries, 'veg'));
+    day = base ? dayNumber(base, now) : 1;
+    key = day <= 7 ? 'seedling' : day <= 21 ? 'earlyveg' : 'lateveg';
+    if (kind === 'veg' && key === 'seedling' && !milestoneDate(plant, entries, 'germ')) key = 'earlyveg';
+  }
+  const n = STAGE_NEXT[key];
+  const next = n ? { key: n[0], ...STAGES[n[0]], inDays: n[1] - day } : null;
+  return { key, ...STAGES[key], day, next };
+}
+
+export function vpdRating(value, stage) {
+  const r = STAGES[stage]?.vpd;
   if (value == null || !r) return null;
   return value < r[0] ? 'low' : value > r[1] ? 'high' : 'ok';
 }
@@ -112,11 +141,10 @@ export function dli(ppfd, hours) {
   if (ppfd == null || hours == null) return null;
   return Math.round(ppfd * hours * 0.0036 * 10) / 10;
 }
-// Übliche Home-Grow-Richtwerte; ohne eingetragene Lichtdauer gilt der typische Lichtzyklus der Phase
-export const DLI_TARGET = { seed: [10, 20], germ: [10, 20], veg: [20, 40], flower: [26, 41], harvest: null };
+// Ohne eingetragene Lichtdauer gilt der typische Lichtzyklus der Phase
 export const PHOTOPERIOD = { seed: 18, germ: 18, veg: 18, flower: 12, harvest: null };
-export function dliRating(value, phase) {
-  const r = DLI_TARGET[phase];
+export function dliRating(value, stage) {
+  const r = STAGES[stage]?.dli;
   if (value == null || !r) return null;
   return value < r[0] ? 'low' : value > r[1] ? 'high' : 'ok';
 }
@@ -147,8 +175,8 @@ export function tempForVpd(rh, v, leafOffset = 2) {
   return (lo + hi) / 2;
 }
 // Konkrete Zielwerte für Luftfeuchte bzw. Temperatur, damit der VPD in den Bereich der Phase kommt
-export function vpdAdvice(temp, rh, phase, leafOffset = 2) {
-  const r = VPD_TARGET[phase];
+export function vpdAdvice(temp, rh, stage, leafOffset = 2) {
+  const r = STAGES[stage]?.vpd;
   if (!r) return null;
   const rhRange = [rhForVpd(temp, r[1], leafOffset), rhForVpd(temp, r[0], leafOffset)].map(Math.round);
   const tLo = tempForVpd(rh, r[0], leafOffset), tHi = tempForVpd(rh, r[1], leafOffset);
@@ -156,8 +184,8 @@ export function vpdAdvice(temp, rh, phase, leafOffset = 2) {
   return { target: r, rh: rhRange, temp: [round(tLo), round(tHi)] };
 }
 // PPFD, die bei gegebener Lichtdauer den DLI-Zielbereich trifft
-export function dliAdvice(hours, phase) {
-  const r = DLI_TARGET[phase];
+export function dliAdvice(hours, stage) {
+  const r = STAGES[stage]?.dli;
   if (!r || !hours) return null;
   const ppfd = r.map(d => Math.round(d / (hours * 0.0036) / 25) * 25);
   return { target: r, ppfd };

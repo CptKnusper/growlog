@@ -123,11 +123,11 @@ test('vpd: plausible kPa with leaf 2 °C cooler, rating against phase range', ()
   assert.equal(vpd(26, 50), 1.3);
   assert.equal(vpd(22, 80), 0.22);
   assert.equal(vpd(null, 50), null);
-  assert.equal(vpdRating(0.88, 'veg'), 'ok');
-  assert.equal(vpdRating(0.6, 'veg'), 'low');
-  assert.equal(vpdRating(1.3, 'veg'), 'high');
-  assert.equal(vpdRating(1.3, 'flower'), 'ok');
-  assert.equal(vpdRating(1, 'harvest'), null);
+  assert.equal(vpdRating(0.88, 'earlyveg'), 'ok');
+  assert.equal(vpdRating(0.6, 'lateveg'), 'low');
+  assert.equal(vpdRating(1.3, 'earlyveg'), 'high');
+  assert.equal(vpdRating(1.2, 'peak'), 'ok');
+  assert.equal(vpdRating(1, null), null);
 });
 
 test('latestMeasures: last climate entry and last watering that has pH/EC', () => {
@@ -150,9 +150,10 @@ test('dli: PPFD × hours × 0.0036, rated against the phase', () => {
   assert.equal(dli(500, 18), 32.4);
   assert.equal(dli(750, 12), 32.4);
   assert.equal(dli(null, 18), null);
-  assert.equal(dliRating(32.4, 'veg'), 'ok');
-  assert.equal(dliRating(45, 'flower'), 'high');
-  assert.equal(dliRating(8, 'germ'), 'low');
+  assert.equal(dliRating(32.4, 'lateveg'), 'ok');
+  assert.equal(dliRating(32.4, 'earlyveg'), 'high');
+  assert.equal(dliRating(45, 'peak'), 'high');
+  assert.equal(dliRating(8, 'seedling'), 'low');
 });
 
 test('latestMeasures: PPFD comes from the latest climate entry that has it', () => {
@@ -169,14 +170,35 @@ test('vpdAdvice: humidity and temperature that bring VPD into the phase range', 
   // Rechenprobe: die gefundenen Werte ergeben wieder den Ziel-VPD
   assert.ok(Math.abs(vpd(27, rhForVpd(27, 1.2)) - 1.2) < 0.01);
   assert.ok(Math.abs(vpd(tempForVpd(43, 0.8), 43) - 0.8) < 0.01);
-  const a = vpdAdvice(27, 43, 'veg');
-  assert.deepEqual(a.target, [0.8, 1.2]);
+  const a = vpdAdvice(27, 43, 'earlyveg');
+  assert.deepEqual(a.target, [0.8, 1.0]);
   assert.ok(a.rh[0] > 43 && a.rh[1] > a.rh[0]);          // Luftfeuchte muss rauf
   assert.ok(a.temp[1] < 27 && a.temp[0] < a.temp[1]);    // oder Temperatur runter
-  assert.equal(vpdAdvice(27, 43, 'harvest'), null);
+  assert.equal(vpdAdvice(27, 43, null), null);
 });
 
 test('dliAdvice: PPFD range for the DLI target at the given hours', () => {
-  assert.deepEqual(dliAdvice(18, 'veg'), { target: [20, 40], ppfd: [300, 625] });
-  assert.deepEqual(dliAdvice(12, 'flower'), { target: [26, 41], ppfd: [600, 950] });
+  assert.deepEqual(dliAdvice(18, 'earlyveg'), { target: [19, 29], ppfd: [300, 450] });
+  assert.deepEqual(dliAdvice(12, 'peak'), { target: [35, 41], ppfd: [800, 950] });
+});
+
+import { stageFor } from './logic.js';
+
+test('stageFor: sub-stage from days since germination / flowering, with next stage', () => {
+  const ms = (ts, kind) => e(ts, 'milestone', ['p1'], { kind });
+  const germ = [ms('2026-10-12T10:00:00', 'germ')];               // heute (18.10.) = Tag 7
+  assert.equal(stageFor(luna, germ, now).key, 'seedling');
+  assert.deepEqual([stageFor(luna, germ, now).next.key, stageFor(luna, germ, now).next.inDays], ['earlyveg', 1]);
+  const veg = [ms('2026-10-01T10:00:00', 'germ'), ms('2026-10-08T10:00:00', 'veg')];   // Tag 18
+  assert.equal(stageFor(luna, veg, now).key, 'earlyveg');
+  assert.equal(stageFor(luna, veg, now).next.inDays, 4);
+  assert.equal(stageFor(luna, [ms('2026-09-01T10:00:00', 'germ'), ms('2026-09-10T10:00:00', 'veg')], now).key, 'lateveg');
+  const fl = [ms('2026-09-01T10:00:00', 'germ'), ms('2026-10-01T10:00:00', 'flower')];  // Blütetag 18
+  assert.equal(stageFor(luna, fl, now).key, 'stretch');
+  assert.equal(stageFor(luna, [ms('2026-09-01T10:00:00', 'germ'), ms('2026-09-20T10:00:00', 'flower')], now).key, 'peak');
+  assert.equal(stageFor(luna, [ms('2026-09-01T10:00:00', 'germ'), ms('2026-09-20T10:00:00', 'flower')], now).next, null);
+  // Im Check neu gewählte Blüte gilt ab heute
+  assert.deepEqual([stageFor(luna, veg, now, 'flower').key, stageFor(luna, veg, now, 'flower').day], ['stretch', 1]);
+  assert.equal(stageFor(luna, [ms('2026-10-10T10:00:00', 'seed')], now), null);
+  assert.equal(stageFor(luna, [], now), null);
 });

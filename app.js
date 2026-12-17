@@ -1,6 +1,6 @@
 import { haptic, isHapticTarget, toast, askSheet, alertSheet, countTo, collapse, rowGestures, sheetDrag, watchVisible, wheel } from './fx.js';
 import { createCheck } from './check.js';
-import { plantStatus, currentEnv, weeklyWater, lastWaterAmounts, milestoneDate, dayNumber, phases, waterInterval, nextWater, vpd, vpdRating, VPD_TARGET, latestMeasures, dli, dliRating, DLI_TARGET, PHOTOPERIOD, vpdAdvice, dliAdvice } from './logic.js';
+import { plantStatus, currentEnv, weeklyWater, lastWaterAmounts, milestoneDate, dayNumber, phases, waterInterval, nextWater, vpd, vpdRating, latestMeasures, dli, dliRating, PHOTOPERIOD, vpdAdvice, dliAdvice, STAGES, stageFor } from './logic.js';
 
 // ---------- Icons (Lucide, MIT) ----------
 const ICON = {
@@ -155,18 +155,24 @@ const row = (ic, tint, label, value, sub = '') =>
 const tappable = (html, key) => html.replace(/^<div class="field">/, `<button type="button" class="field pick-row advice" data-advice="${key}">`).replace(/<\/div>$/, `<span class="chev" aria-hidden="true"></span></button>`);
 
 // Wohlfühltemperatur je Phase als Ausgangspunkt für die Kombi-Empfehlung
-const COMFORT_TEMP = { seed: 24, germ: 24, veg: 25, flower: 24 };
+const COMFORT_TEMP = { germ: 24, veg: 25, flower: 24 };
+// „Ziel für Frühes Wachstum (Tag 8–21 nach dem Keimen): … Ab Tag 22 gilt …“
+const stageText = (stg, kind, fmt, unit) => {
+  const t = stg[kind];
+  const next = stg.next ? ` ${stg.next.inDays <= 1 ? 'Ab morgen' : `In ${stg.next.inDays} Tagen`} beginnt „${stg.next.label}“, dann gilt ${fmt(stg.next[kind][0])}–${fmt(stg.next[kind][1])} ${unit}.` : '';
+  return `Ziel für „${stg.label}“ (${stg.range}, heute Tag ${stg.day}): ${fmt(t[0])}–${fmt(t[1])} ${unit}.${next}`;
+};
 function showAdvice(key) {
   const [kind, plantId] = key.split(':');
   const p = S.plants.find(x => x.id === plantId);
   const entries = runEntries(p.runId);
-  const phase = phases(p, entries).at(-1)?.kind, label = PHASES[phase]?.label ?? '';
+  const stg = stageFor(p, entries), stage = stg?.key, phase = stg?.phase;
   const m = latestMeasures(p, entries, leafOffset());
   const li = (t) => `<li>${t}</li>`;
   if (kind === 'vpd') {
-    const { temp, rh, vpd: v } = m.climate, a = vpdAdvice(temp, rh, phase, leafOffset());
+    const { temp, rh, vpd: v } = m.climate, a = vpdAdvice(temp, rh, stage, leafOffset());
     const high = v > a.target[1];
-    const ct = COMFORT_TEMP[phase] ?? 24, combo = vpdAdvice(ct, rh, phase, leafOffset());
+    const ct = COMFORT_TEMP[phase] ?? 24, combo = vpdAdvice(ct, rh, stage, leafOffset());
     const tempOk = a.temp[0] != null && a.temp[1] != null && a.temp[1] >= 18 && a.temp[0] <= 30;
     const steps = [
       li(`<b>Luftfeuchte ${high ? 'erhöhen' : 'senken'} auf ${a.rh[0]}–${a.rh[1]} %</b> (bei deinen ${fmtNum(temp)} °C). Das ist meist der einfachste Hebel.`),
@@ -178,13 +184,13 @@ function showAdvice(key) {
       ? ['Luftbefeuchter ins Zelt oder in den Raum', 'Abluft etwas drosseln, damit die Feuchte im Zelt bleibt', 'Schale mit Wasser oder ein feuchtes Tuch ins Zelt', 'Wärme reduzieren: Lampe dimmen oder etwas höher hängen, Raum lüften']
       : ['Luftentfeuchter oder mehr Abluft', 'Umluft-Ventilator für Bewegung zwischen den Blättern', 'Temperatur leicht anheben', 'Nicht zu oft gießen; nasse Erde und Wasserschalen erhöhen die Feuchte'];
     return askSheet({ title: `VPD ${high ? 'zu hoch' : 'zu niedrig'}: ${fmtKpa(v)} kPa`,
-      message: `Ziel in der ${label === 'Vegetation' ? 'Vegetationsphase' : label === 'Blüte' ? 'Blüte' : 'Keimlingsphase'}: ${fmtKpa(a.target[0])}–${fmtKpa(a.target[1])} kPa. ${high ? 'Die Luft ist zu trocken bzw. zu warm, die Pflanze verdunstet zu viel.' : 'Die Luft ist zu feucht, die Pflanze verdunstet zu wenig, Schimmelgefahr steigt.'}`,
+      message: `${stageText(stg, 'vpd', fmtKpa, 'kPa')} ${high ? 'Die Luft ist zu trocken bzw. zu warm, die Pflanze verdunstet zu viel.' : 'Die Luft ist zu feucht, die Pflanze verdunstet zu wenig, Schimmelgefahr steigt.'}`,
       html: `<p class="dlg-sub">So kommst du hin</p><ul>${steps}</ul><p class="dlg-sub">Praktisch</p><ul>${tips.map(li).join('')}</ul>`,
       actions: [{ label: 'Neue Messung eintragen', value: 'climate', bold: true }], cancel: 'Schließen' })
       .then(v => v && openSheet('climate'));
   }
   if (kind === 'dli') {
-    const env = currentEnv(p, entries), h = lightHours(env, phase), d = dli(m.light.ppfd, h), a = dliAdvice(h, phase);
+    const env = currentEnv(p, entries), h = lightHours(env, phase), d = dli(m.light.ppfd, h), a = dliAdvice(h, stage);
     const high = d > a.target[1];
     const steps = [
       li(`<b>PPFD auf ${a.ppfd[0]}–${a.ppfd[1]} µmol/m²/s ${high ? 'senken' : 'erhöhen'}</b> (bei ${fmtNum(h)} h Licht). Dafür ${high ? 'herunterdimmen oder die Lampe höher hängen' : 'hochdimmen oder die Lampe tiefer hängen'} und neu messen.`),
@@ -194,7 +200,7 @@ function showAdvice(key) {
     const tips = high ? ['In kleinen Schritten reduzieren und die Blätter beobachten: helle, gelbliche Spitzen oben deuten auf zu viel Licht', 'Messen auf Höhe der Blattspitzen, in der Mitte und am Rand']
       : ['Langsam steigern, etwa 10–15 % alle paar Tage, damit sich die Pflanze gewöhnt', 'Lampenabstand nach jeder Änderung neu prüfen'];
     return askSheet({ title: `DLI ${high ? 'zu hoch' : 'zu niedrig'}: ${fmtNum(d)} mol/m²/Tag`,
-      message: `Ziel in der Phase ${label}: ${a.target[0]}–${a.target[1]} mol/m²/Tag. Der DLI ist die Lichtmenge über den ganzen Tag: PPFD × Lichtstunden.`,
+      message: `${stageText(stg, 'dli', fmtNum, 'mol/m²/Tag')} Der DLI ist die Lichtmenge über den ganzen Tag: PPFD × Lichtstunden.`,
       html: `<p class="dlg-sub">So kommst du hin</p><ul>${steps}</ul><p class="dlg-sub">Praktisch</p><ul>${tips.map(li).join('')}</ul>`,
       actions: [{ label: 'Neue Messung eintragen', value: 'climate', bold: true }], cancel: 'Schließen' })
       .then(v => v && openSheet('climate'));
@@ -212,6 +218,7 @@ function plantCard(p, entries) {
   const s = plantStatus(p, entries);
   const ph = phases(p, entries);
   const cur = ph.at(-1);
+  const stg = stageFor(p, entries);
   const multi = activePlants(p.runId).length > 1;
   const name = `<div class="name">${multi ? `<span class="dot"></span>` : ''}${esc(p.name)}${cur && s.day ? `<span>${s.day} Tage alt</span>` : ''}</div>`;
   const hero = !cur
@@ -219,6 +226,7 @@ function plantCard(p, entries) {
        <button class="btn tinted" data-new="milestone">${icon('flag')} Meilenstein setzen</button></div>`
     : `<div class="hero">${name}
        <div class="count"><span class="n" data-count="${cur.days}" data-key="${p.id}">${cur.days}.</span><span class="what">${PHASES[cur.kind].day}</span></div>
+       ${stg ? `<p class="stage-line"><b>${stg.label}</b>${stg.next ? `, ${stg.next.inDays <= 1 ? 'ab morgen' : `in ${stg.next.inDays} Tagen`} ${stg.next.label}` : ''}</p>` : ''}
        ${phaseStrip(ph)}</div>`;
   const iv = waterInterval(p, entries, cur?.start);
   const interval = iv.avg != null
@@ -237,8 +245,8 @@ function plantCard(p, entries) {
   const m = latestMeasures(p, entries, leafOffset());
   let lightRow = '';
   if (m.light) {
-    const h = lightHours(s.env, cur?.kind), d = dli(m.light.ppfd, h), rate = dliRating(d, cur?.kind);
-    const verdict = !rate ? '' : rate === 'ok' ? ', passt zur Phase' : `<b class="warn">, ${rate === 'low' ? 'zu niedrig' : 'zu hoch'}</b>`;
+    const h = lightHours(s.env, stg?.phase ?? cur?.kind), d = dli(m.light.ppfd, h), rate = dliRating(d, stg?.key);
+    const verdict = !rate ? '' : rate === 'ok' ? `, passt zu ${stg.label}` : `<b class="warn">, ${rate === 'low' ? 'zu niedrig' : 'zu hoch'}</b>`;
     lightRow = row('zap', 'var(--ph)', 'Licht', `PPFD ${fmtNum(m.light.ppfd)}${d != null ? `, DLI ${fmtNum(d)}` : ''}`,
       d != null ? `mol/m²/Tag bei ${fmtNum(h)} h${s.env.hours == null ? ' (angenommen)' : ''}${verdict}` : 'Lichtdauer unter Umgebung eintragen');
     if (rate && rate !== 'ok') lightRow = tappable(lightRow, `dli:${p.id}`);
@@ -246,8 +254,8 @@ function plantCard(p, entries) {
   const phec = m.water ? row('tube', 'var(--ph)', 'pH / EC', [m.water.ph != null ? `pH ${fmtNum(m.water.ph)}` : '', m.water.ec != null ? `EC ${fmtNum(m.water.ec)}` : ''].filter(Boolean).join(', '), fmtDay(m.water.ts)) : '';
   let clim = '';
   if (m.climate) {
-    const rate = vpdRating(m.climate.vpd, cur?.kind);
-    const verdict = !rate ? '' : rate === 'ok' ? `, passt zur Phase` : `<b class="warn">, ${rate === 'low' ? 'zu niedrig' : 'zu hoch'}</b>`;
+    const rate = vpdRating(m.climate.vpd, stg?.key);
+    const verdict = !rate ? '' : rate === 'ok' ? `, passt zu ${stg.label}` : `<b class="warn">, ${rate === 'low' ? 'zu niedrig' : 'zu hoch'}</b>`;
     clim = row('thermo', 'var(--ph)', 'Klima', `${fmtNum(m.climate.temp)} °C, ${fmtNum(m.climate.rh)} %`, `VPD ${fmtKpa(m.climate.vpd)} kPa${verdict}`);
     if (rate && rate !== 'ok') clim = tappable(clim, `vpd:${p.id}`);
   }
@@ -767,7 +775,7 @@ const getCheck = () => check ??= createCheck({
   S: () => S, save, render, icon, esc, fmtL, fmtNum, fmtKpa, fmtDay, localIso, uid, plantColor,
   PHASES, KINDS, PARAMS, WHEELS, activePlants: () => activePlants(S.currentRunId), runEntries: () => runEntries(S.currentRunId),
   currentEnv, phases, plantStatus, nextWater, lastWaterAmounts, vpd, vpdRating, vpdAdvice, dli, dliRating, dliAdvice,
-  lightHours, leafOffset, lastDose, lastMeasure, lastPpfd, products, resizeImage, dbPut,
+  lightHours, leafOffset, stageFor, lastDose, lastMeasure, lastPpfd, products, resizeImage, dbPut,
 });
 
 // ---------- Start ----------

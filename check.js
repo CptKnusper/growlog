@@ -18,8 +18,10 @@ export function createCheck(A) {
   const curPhase = () => A.phases(plant0(), A.runEntries()).at(-1) ?? null;
   // Phase, die für Bewertungen gilt: eine im Check gewählte neue Phase hat Vorrang
   const phaseKind = () => st.milestone ?? curPhase()?.kind;
+  // Unterphase (Sämling, Frühes/Spätes Wachstum, Stretch, Hochblüte) mit ihren Zielen
+  const stage = () => A.stageFor(plant0(), A.runEntries(), new Date(), st.milestone);
   const envNow = () => A.currentEnv(plant0(), A.runEntries());
-  const hoursNow = () => st.env.hours ?? A.lightHours(envNow(), phaseKind()) ?? 18;
+  const hoursNow = () => st.env.hours ?? A.lightHours(envNow(), stage()?.phase ?? phaseKind()) ?? 18;
   const wheelHtml = (name, label, val, { min, max, step, dec = 0, unit = '' }) =>
     `<div class="wheel-col">${label ? `<span>${label}</span>` : ''}<div class="wheel" data-min="${min}" data-max="${max}" data-step="${step}" data-dec="${dec}" data-unit="${unit}" aria-label="${label || name}"><input type="hidden" name="${name}" value="${val}"></div></div>`;
   const val = (name) => { const el = root.querySelector(`[name="${name}"]`); return el ? parseFloat(String(el.value).replace(',', '.')) : null; };
@@ -271,24 +273,24 @@ export function createCheck(A) {
 
   // ---------- Live-Bewertung ----------
   function vpdLive(t, h) {
-    const v = A.vpd(t, h, A.leafOffset()), phase = phaseKind(), rate = A.vpdRating(v, phase);
+    const v = A.vpd(t, h, A.leafOffset()), stg = stage(), rate = A.vpdRating(v, stg?.key);
     root.querySelector('#ck-vpd').textContent = `${A.fmtKpa(v)} kPa`;
     const note = root.querySelector('#ck-vpd-note');
     if (!rate) { note.innerHTML = ''; return; }
-    if (rate === 'ok') { note.className = 'ck-note ok'; note.innerHTML = `${A.icon('check')} Passt zur Phase ${A.PHASES[phase].label}.`; return; }
-    const a = A.vpdAdvice(t, h, phase, A.leafOffset());
+    if (rate === 'ok') { note.className = 'ck-note ok'; note.innerHTML = `${A.icon('check')} Passt zu „${stg.label}“ (Tag ${stg.day}).`; return; }
+    const a = A.vpdAdvice(t, h, stg.key, A.leafOffset());
     note.className = 'ck-note warn';
-    note.innerHTML = `<b>VPD ${rate === 'high' ? 'zu hoch' : 'zu niedrig'}</b> (Ziel ${A.fmtKpa(a.target[0])}–${A.fmtKpa(a.target[1])}). Luftfeuchte auf <b>${a.rh[0]}–${a.rh[1]} %</b> ${rate === 'high' ? 'erhöhen' : 'senken'}, dann passt es.`;
+    note.innerHTML = `<b>VPD ${rate === 'high' ? 'zu hoch' : 'zu niedrig'}</b> (Ziel für „${stg.label}“: ${A.fmtKpa(a.target[0])}–${A.fmtKpa(a.target[1])}). Luftfeuchte auf <b>${a.rh[0]}–${a.rh[1]} %</b> ${rate === 'high' ? 'erhöhen' : 'senken'}, dann passt es.`;
   }
   function dliLive(ppfd, hours) {
-    const d = A.dli(ppfd, hours), phase = phaseKind(), rate = A.dliRating(d, phase);
+    const d = A.dli(ppfd, hours), stg = stage(), rate = A.dliRating(d, stg?.key);
     root.querySelector('#ck-dli').textContent = `${A.fmtNum(d)} mol/m²/Tag`;
     const note = root.querySelector('#ck-dli-note');
     if (!rate) { note.innerHTML = ''; return; }
-    if (rate === 'ok') { note.className = 'ck-note ok'; note.innerHTML = `${A.icon('check')} Passt zur Phase ${A.PHASES[phase].label}.`; return; }
-    const a = A.dliAdvice(hours, phase);
+    if (rate === 'ok') { note.className = 'ck-note ok'; note.innerHTML = `${A.icon('check')} Passt zu „${stg.label}“ (Tag ${stg.day}).`; return; }
+    const a = A.dliAdvice(hours, stg.key);
     note.className = 'ck-note warn';
-    note.innerHTML = `<b>DLI ${rate === 'high' ? 'zu hoch' : 'zu niedrig'}</b> (Ziel ${a.target[0]}–${a.target[1]}). Bei ${A.fmtNum(hours)} h passt eine PPFD von <b>${a.ppfd[0]}–${a.ppfd[1]}</b>: ${rate === 'high' ? 'dimmen oder Lampe höher' : 'hochdimmen oder Lampe tiefer'}.`;
+    note.innerHTML = `<b>DLI ${rate === 'high' ? 'zu hoch' : 'zu niedrig'}</b> (Ziel für „${stg.label}“: ${a.target[0]}–${a.target[1]}). Bei ${A.fmtNum(hours)} h passt eine PPFD von <b>${a.ppfd[0]}–${a.ppfd[1]}</b>: ${rate === 'high' ? 'dimmen oder Lampe höher' : 'hochdimmen oder Lampe tiefer'}.`;
   }
 
   // ---------- Ereignisse ----------
