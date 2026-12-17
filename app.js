@@ -362,12 +362,14 @@ function selectedPlantIds(form) {
   const ids = [...form.querySelectorAll('input[name=plant]:checked')].map(i => i.value);
   return ids.length ? ids : activePlants().map(p => p.id);
 }
-// Neuer Wert: Beleuchtung über ein Zahlenrad (0–100 %), sonst als Zahl
+// Neuer Wert: Beleuchtung und Lampenabstand über ein Zahlenrad, Topfgröße als Zahl
+const WHEELS = { light: { min: 0, max: 100, step: 1, start: 50 }, lamp: { min: 10, max: 100, step: 5, start: 40 } };
 function toField(param, value) {
-  if (param === 'light') {
+  const w = WHEELS[param];
+  if (w) {
     const form = $('#form');
-    const cur = value ?? (form ? currentEnv(S.plants.find(p => p.id === selectedPlantIds(form)[0]), runEntries()).light : activePlants().map(p => currentEnv(p, runEntries()).light).find(v => v != null));
-    return `<div class="field col wheel-field"><span class="lbl">Neu</span><div class="wheel" data-min="0" data-max="100" data-step="1" data-unit="%"><input type="hidden" name="to" value="${cur ?? 50}"></div></div>`;
+    const cur = value ?? (form ? currentEnv(S.plants.find(p => p.id === selectedPlantIds(form)[0]), runEntries())[param] : activePlants().map(p => currentEnv(p, runEntries())[param]).find(v => v != null));
+    return `<div class="field col wheel-field"><span class="lbl">Neu</span><div class="wheel" data-min="${w.min}" data-max="${w.max}" data-step="${w.step}" data-unit="${PARAMS[param].unit}"><input type="hidden" name="to" value="${cur ?? w.start}"></div></div>`;
   }
   return `<div class="field"><label class="lbl" for="to-in">Neu</label><input id="to-in" name="to" type="number" step="any" inputmode="decimal" value="${value ?? ''}" placeholder="${PARAMS[param].unit}" required></div>`;
 }
