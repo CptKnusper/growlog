@@ -1,4 +1,5 @@
 import { haptic, isHapticTarget, toast, askSheet, alertSheet, countTo, collapse, rowGestures, sheetDrag, watchVisible, wheel } from './fx.js';
+import { createCheck } from './check.js';
 import { plantStatus, currentEnv, weeklyWater, lastWaterAmounts, milestoneDate, dayNumber, phases, waterInterval, nextWater, vpd, vpdRating, VPD_TARGET, latestMeasures, dli, dliRating, DLI_TARGET, PHOTOPERIOD, vpdAdvice, dliAdvice } from './logic.js';
 
 // ---------- Icons (Lucide, MIT) ----------
@@ -30,6 +31,7 @@ const ICON = {
   thermo: '<path d="M14 4v10.54a4 4 0 1 1-4 0V4a2 2 0 0 1 4 0Z"/>',
   tube: '<path d="M14.5 2v17.5c0 1.4-1.1 2.5-2.5 2.5c-1.4 0-2.5-1.1-2.5-2.5V2"/><path d="M8.5 2h7"/><path d="M14.5 16h-5"/>',
   calendar: '<path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/>',
+  clipcheck: '<rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="m9 14 2 2 4-4"/>',
   check: '<path d="M20 6 9 17l-5-5"/>',
   plus: '<path d="M5 12h14"/><path d="M12 5v14"/>',
   archive: '<rect width="20" height="5" x="2" y="3" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/>',
@@ -42,7 +44,7 @@ const TYPES = {
   feed: { label: 'Düngen', icon: 'flask' },
   env: { label: 'Umgebung', icon: 'sun' },
   climate: { label: 'Klima', icon: 'thermo' },
-  milestone: { label: 'Meilenstein', icon: 'flag' },
+  milestone: { label: 'Phase', icon: 'flag' },
   photo: { label: 'Foto', icon: 'camera' },
   note: { label: 'Notiz', icon: 'pencil' },
 };
@@ -292,17 +294,18 @@ function home() {
   const entries = runEntries();
   const plants = activePlants();
   const last = [...entries].sort(byTsDesc).slice(0, 5);
-  const [first, ...rest] = Object.entries(TYPES);
   const now = new Date();
+  const lc = S.lastCheck ? dayNumber(S.lastCheck) - 1 : null;
+  const lastCheck = lc == null ? 'Noch kein Check. Er führt dich in einer Minute durch Gießen, Klima, Licht und Phase.' : `Zuletzt geprüft: ${lc === 0 ? 'heute' : lc === 1 ? 'gestern' : `vor ${lc} Tagen`}, ${fmtTime(S.lastCheck)}`;
   return `${header(now.toLocaleDateString('de-AT', { day: 'numeric', month: 'long' }), now.toLocaleDateString('de-AT', { weekday: 'long' })).replace('class="hdr"', 'class="hdr date"')}
     <section class="plants">${plants.map(p => plantCard(p, entries)).join('')}</section>
     <section class="acts">
-      <button class="btn" data-new="${first[0]}">${icon(first[1].icon)}${first[1].label}</button>
-      <div class="circles">${rest.map(([t, v]) => `<button class="circ" data-new="${t}"><span>${icon(v.icon)}</span>${v.label}</button>`).join('')}</div>
+      <div><button class="btn big" data-check>${icon('clipcheck')}Pflanzencheck</button><p class="btn-note">${lastCheck}</p></div>
+      <div class="circles">${Object.entries(TYPES).map(([t, v]) => `<button class="circ" data-new="${t}"><span>${icon(v.icon)}</span>${v.label}</button>`).join('')}</div>
     </section>
     <h2 class="title2">Zuletzt</h2>
-    <section class="feed">${last.length ? feed(last) : '<div class="nothing">Noch keine Einträge. Tippe oben auf „Gießen“ oder eine andere Aktion.</div>'}</section>
-    <button class="fab" data-new="${first[0]}" aria-label="${first[1].label}" tabindex="-1">${icon(first[1].icon)}</button>`;
+    <section class="feed">${last.length ? feed(last) : '<div class="nothing">Noch keine Einträge. Starte oben den Pflanzencheck oder tippe auf eine Aktion.</div>'}</section>
+    <button class="fab" data-check aria-label="Pflanzencheck" tabindex="-1">${icon('clipcheck')}</button>`;
 }
 
 function history() {
@@ -671,11 +674,12 @@ async function importBackup(file) {
 // ---------- Ereignisse (eine Delegation für alles) ----------
 document.addEventListener('click', async (ev) => {
   if (isHapticTarget(ev.target)) return;
-  const t = ev.target.closest('[data-advice],[data-expand],[data-tab],[data-new],[data-entry],[data-close],[data-delete],[data-swipe-del],[data-step],[data-fplant],[data-ftype],[data-week],[data-finish],[data-export],.scrim,.lightbox,img[data-photo]');
+  const t = ev.target.closest('[data-check],[data-advice],[data-expand],[data-tab],[data-new],[data-entry],[data-close],[data-delete],[data-swipe-del],[data-step],[data-fplant],[data-ftype],[data-week],[data-finish],[data-export],.scrim,.lightbox,img[data-photo]');
   if (!t) return;
   const d = t.dataset;
   if (d.tab || d.new || d.step || d.fplant || d.ftype || d.expand || d.advice) haptic();
   if (d.advice) { showAdvice(d.advice); return; }
+  if (d.check != null) { if (!isCurrent()) { ui.runId = S.currentRunId; render(); } getCheck().start(); return; }
   if (d.expand) {
     const box = $(`#x-${d.expand}`), open = !box.classList.contains('open');
     document.querySelectorAll('.expand.open').forEach(x => { x.classList.remove('open'); document.querySelector(`[data-expand="${x.id.slice(2)}"]`)?.setAttribute('aria-expanded', 'false'); });
@@ -711,6 +715,7 @@ document.addEventListener('submit', (ev) => { if (ev.target.id === 'form') { ev.
 let startSaveTimer;
 document.addEventListener('input', (ev) => {
   const t = ev.target, form = $('#form');
+  if (t.closest('.ck')) return;
   if (t.dataset.startWheel && t.closest('.wheel')?.dataset.live) {
     const k = t.dataset.startWheel, p = S.plants.find(p => p.id === t.dataset.plant);
     p.start[k] = parseFloat(t.value);
@@ -734,6 +739,7 @@ document.addEventListener('input', (ev) => {
 });
 document.addEventListener('change', async (ev) => {
   const t = ev.target, d = t.dataset;
+  if (t.closest('.ck')) return;
   if (t.name === 'param') { refreshEnvFrom(); swapToField(); }
   else if (t.name === 'plant') refreshEnvFrom();
   else if (t.name === 'photo' && t.files[0]) { const box = $('#filebox'); box.insertAdjacentHTML('afterbegin', `<img src="${URL.createObjectURL(t.files[0])}" alt="">`); box.querySelector('svg')?.remove(); }
@@ -743,7 +749,7 @@ document.addEventListener('change', async (ev) => {
   else if (d.toggle2 != null) { runPlants(S.currentRunId)[1].active = t.checked; await save(); render(); }
   else if (d.import != null && t.files[0]) importBackup(t.files[0]);
 });
-document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') { closeSheet(); document.querySelector('.lightbox')?.remove(); } });
+document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && check?.isOpen()) return; if (ev.key === 'Escape') { closeSheet(); document.querySelector('.lightbox')?.remove(); } });
 // Foto im Verlauf: Tipp auf das Vorschaubild öffnet Vollbild statt des Bearbeiten-Sheets
 document.addEventListener('click', (ev) => {
   const img = ev.target.closest('.row img[data-photo]');
@@ -753,6 +759,16 @@ document.addEventListener('click', (ev) => {
 // Großer Titel wird beim Scrollen zur kompakten Leiste
 const onScroll = () => document.body.classList.toggle('scrolled', window.scrollY > 44);
 window.addEventListener('scroll', onScroll, { passive: true });
+
+// ---------- Pflanzencheck ----------
+const products = () => [...new Set(S.entries.flatMap(e => [e.data.feed?.product, e.type === 'feed' ? e.data.product : null]).filter(Boolean))];
+let check;
+const getCheck = () => check ??= createCheck({
+  S: () => S, save, render, icon, esc, fmtL, fmtNum, fmtKpa, fmtDay, localIso, uid, plantColor,
+  PHASES, KINDS, PARAMS, WHEELS, activePlants: () => activePlants(S.currentRunId), runEntries: () => runEntries(S.currentRunId),
+  currentEnv, phases, plantStatus, nextWater, lastWaterAmounts, vpd, vpdRating, vpdAdvice, dli, dliRating, dliAdvice,
+  lightHours, leafOffset, lastDose, lastMeasure, lastPpfd, products, resizeImage, dbPut,
+});
 
 // ---------- Start ----------
 (async () => {

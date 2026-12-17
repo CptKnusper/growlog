@@ -10,6 +10,7 @@ Pflegetagebuch für bis zu zwei Pflanzen, als Web-App für den iPhone-Home-Bilds
 
 ## Was die App kann
 
+- **Pflanzencheck**: führt Frage für Frage durch Phase, Gießen (Menge, Dünger, pH/EC), Klima, Licht, Setup, Foto und Notiz, bewertet VPD und DLI sofort und speichert alles in einem Rutsch.
 - **Gießen** mit Menge von oben und von unten, optional mit Dünger.
 - **Klima** (Temperatur, Luftfeuchte, VPD mit Zielbereich je Phase, optional PPFD mit DLI), optional **pH und EC** beim Gießen.
 - **Düngen**, **Umgebung geändert** (Beleuchtung, Topfgröße, Lampenabstand), **Meilenstein** (Samen gesetzt, gekeimt, Vegetation, Blüte, Ernte), **Foto**, **Notiz**.
