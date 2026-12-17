@@ -509,5 +509,17 @@ window.addEventListener('scroll', onScroll, { passive: true });
   if (!(await dbGet('state', 'main'))) await save();
   ui.runId = S.currentRunId;
   render();
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+  if ('serviceWorker' in navigator) {
+    // Neue Version: sobald der neue Service Worker übernimmt, einmal neu laden.
+    const hadController = !!navigator.serviceWorker.controller;
+    let reloaded = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadController || reloaded || ui.sheet) return;
+      reloaded = true; location.reload();
+    });
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
+      // iOS hält Home-Screen-Apps im Hintergrund: beim Zurückkehren nach Updates sehen.
+      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
+    }).catch(() => {});
+  }
 })();
