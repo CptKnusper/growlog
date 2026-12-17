@@ -375,7 +375,7 @@ function lastDose() {
 const doseField = (value) => `<div class="field col wheel-field"><span class="lbl">Dosis</span><div class="wheel" data-min="0" data-max="${Math.max(10, Math.ceil(+value || 0))}" data-step="0.5" data-dec="1" data-unit="ml/l" aria-label="Dosis"><input type="hidden" name="dose" value="${value ?? lastDose()}"></div></div>`;
 
 // Neuer Wert: Beleuchtung und Lampenabstand über ein Zahlenrad, Topfgröße als Zahl
-const WHEELS = { light: { min: 0, max: 100, step: 1, start: 50 }, lamp: { min: 10, max: 100, step: 5, start: 40 } };
+const WHEELS = { light: { min: 0, max: 100, step: 10, start: 50 }, lamp: { min: 10, max: 100, step: 5, start: 40 } };
 function toField(param, value) {
   const w = WHEELS[param];
   if (w) {
