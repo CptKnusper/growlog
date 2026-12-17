@@ -206,3 +206,10 @@ test('stageFor: sub-stage from milestones, with next stage', () => {
   assert.equal(stageFor(luna, [ms('2026-10-10T10:00:00', 'seed')], now), null);
   assert.equal(stageFor(luna, [], now), null);
 });
+
+test('waterInterval: several waterings on one day count as one', () => {
+  const w = (ts) => e(ts, 'water', ['p1'], { top: 0.1, bottom: 0.1 });
+  const entries = [w('2026-10-04T09:00:00'), w('2026-10-04T19:00:00'), w('2026-10-08T08:00:00'), w('2026-10-08T21:00:00')];
+  assert.deepEqual(waterInterval(luna, entries), { avg: 4, count: 2 });
+  assert.equal(nextWater(luna, entries, null, now).every, 4);
+});

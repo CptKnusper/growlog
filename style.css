@@ -396,3 +396,4 @@ body.ck-open .fab { opacity: 0; pointer-events: none; }
 .ck-ev.info .ck-ev-ic { background: color-mix(in srgb, var(--blue) 18%, transparent); color: var(--blue); }
 .ck-ev b { display: block; font-weight: 600; font-size: .9412rem; margin-top: 3px; }
 .ck-ev p { margin: 4px 0 0; color: var(--sec); font-size: .8235rem; line-height: 1.4; }
+[aria-busy="true"] { opacity: .5; pointer-events: none; }

@@ -72,7 +72,8 @@ export function phases(plant, entries, now = new Date()) {
 
 // Durchschnittlicher Abstand in Kalendertagen zwischen aufeinanderfolgenden Gießvorgängen ab `since`.
 export function waterInterval(plant, entries, since = null) {
-  const ts = forPlant(entries, 'water', plant.id).map(x => x.ts).filter(t => !since || t >= since);
+  // Mehrere Gießvorgänge am selben Tag zählen als einer (sonst entstehen Abstände von 0 Tagen)
+  const ts = [...new Map(forPlant(entries, 'water', plant.id).filter(x => !since || x.ts >= since).map(x => [x.ts.slice(0, 10), x.ts])).values()];
   if (ts.length < 2) return { avg: null, count: ts.length };
   const gaps = ts.slice(1).map((t, i) => dayNumber(ts[i], new Date(t)) - 1);
   return { avg: Math.round(gaps.reduce((a, b) => a + b, 0) / gaps.length * 10) / 10, count: ts.length };

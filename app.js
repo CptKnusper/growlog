@@ -161,7 +161,8 @@ const COMFORT_TEMP = { germ: 24, veg: 25, flower: 24 };
 // „Ziel für Frühes Wachstum (Tag 8–21 nach dem Keimen): … Ab Tag 22 gilt …“
 const stageText = (stg, kind, fmt, unit) => {
   const t = stg[kind];
-  const next = stg.next ? ` ${stg.next.inDays <= 1 ? 'Ab morgen' : `In ${stg.next.inDays} Tagen`} beginnt „${stg.next.label}“, dann gilt ${fmt(stg.next[kind][0])}–${fmt(stg.next[kind][1])} ${unit}.` : '';
+  const same = stg.next && stg.next[kind][0] === t[0] && stg.next[kind][1] === t[1];
+  const next = stg.next && !same ? ` ${stg.next.inDays <= 1 ? 'Ab morgen' : `In ${stg.next.inDays} Tagen`} beginnt „${stg.next.label}“, dann gilt ${fmt(stg.next[kind][0])}–${fmt(stg.next[kind][1])} ${unit}.` : '';
   return `Ziel für „${stg.label}“ (${stg.range}, heute Tag ${stg.day}): ${fmt(t[0])}–${fmt(t[1])} ${unit}.${next}`;
 };
 function showAdvice(key) {
@@ -175,10 +176,11 @@ function showAdvice(key) {
     const { temp, rh, vpd: v } = m.climate, a = vpdAdvice(temp, rh, stage, leafOffset());
     const high = v > a.target[1];
     const ct = COMFORT_TEMP[phase] ?? 24, combo = vpdAdvice(ct, rh, stage, leafOffset());
-    const tempOk = a.temp[0] != null && a.temp[1] != null && a.temp[1] >= 18 && a.temp[0] <= 30;
+    // Temperatur nur vorschlagen, wenn der nötige Bereich für die Pflanze angenehm ist (20–30 °C)
+    const tempOk = a.temp[0] != null && a.temp[1] != null && a.temp[1] >= 20 && a.temp[0] <= 30;
     const steps = [
       li(`<b>Luftfeuchte ${high ? 'erhöhen' : 'senken'} auf ${a.rh[0]}–${a.rh[1]} %</b> (bei deinen ${fmtNum(temp)} °C). Das ist meist der einfachste Hebel.`),
-      tempOk ? li(`Oder <b>Temperatur ${high ? 'senken' : 'erhöhen'} auf ${fmtNum(Math.max(18, a.temp[0]))}–${fmtNum(Math.min(30, a.temp[1]))} °C</b> (bei deinen ${fmtNum(rh)} %).`)
+      tempOk ? li(`Oder <b>Temperatur ${high ? 'senken' : 'erhöhen'} auf ${fmtNum(Math.max(20, a.temp[0]))}–${fmtNum(Math.min(30, a.temp[1]))} °C</b> (bei deinen ${fmtNum(rh)} %).`)
         : li(`Nur über die Temperatur geht es nicht sinnvoll, dafür müsste es ${high ? 'deutlich kälter' : 'deutlich wärmer'} werden, als der Pflanze guttut.`),
       li(`Oder beides: z. B. <b>${fmtNum(ct)} °C bei ${combo.rh[0]}–${combo.rh[1]} %</b>.`),
     ].join('');
@@ -222,7 +224,7 @@ function plantCard(p, entries) {
   const cur = ph.at(-1);
   const stg = stageFor(p, entries);
   const multi = activePlants(p.runId).length > 1;
-  const name = `<div class="name">${multi ? `<span class="dot"></span>` : ''}${esc(p.name)}${cur && s.day ? `<span>${s.day} Tage alt</span>` : ''}</div>`;
+  const name = `<div class="name">${multi ? `<span class="dot"></span>` : ''}${esc(p.name)}${cur && s.day ? `<span>${s.day} ${s.day === 1 ? 'Tag' : 'Tage'} alt</span>` : ''}</div>`;
   const hero = !cur
     ? `<div class="hero">${name}<p class="empty">Setze einen Meilenstein wie „Samen gesetzt“ oder „Gekeimt“. Ab dann zählt die App die Tage der aktuellen Phase.</p>
        <button class="btn tinted" data-new="milestone">${icon('flag')} Meilenstein setzen</button></div>`
@@ -268,7 +270,9 @@ function entryTitle(e) {
   const d = e.data;
   switch (e.type) {
     case 'water': return [`${fmtL(d.top + d.bottom)} gegossen`, `${fmtL(d.top)} oben, ${fmtL(d.bottom)} unten${d.feed ? `, mit ${esc(d.feed.product)} ${fmtNum(d.feed.dose)} ml/l` : ''}${d.ph != null ? `, pH ${fmtNum(d.ph)}` : ''}${d.ec != null ? `, EC ${fmtNum(d.ec)}` : ''}`];
-    case 'climate': return [`${fmtNum(d.temp)} °C, ${fmtNum(d.rh)} % Luftfeuchte`, `VPD ${fmtKpa(vpd(d.temp, d.rh, leafOffset()))} kPa${d.ppfd != null ? `, PPFD ${fmtNum(d.ppfd)}` : ''}`];
+    case 'climate': return d.temp == null
+      ? [`PPFD ${fmtNum(d.ppfd)} µmol/m²/s`, 'Licht gemessen']
+      : [`${fmtNum(d.temp)} °C, ${fmtNum(d.rh)} % Luftfeuchte`, `VPD ${fmtKpa(vpd(d.temp, d.rh, leafOffset()))} kPa${d.ppfd != null ? `, PPFD ${fmtNum(d.ppfd)}` : ''}`];
     case 'feed': return [`Gedüngt mit ${esc(d.product)}`, `${fmtNum(d.dose)} ml/l`];
     case 'env': {
       const from = [...new Set(e.plantIds.map(id => d.from?.[id]).filter(v => v != null))];
@@ -632,7 +636,7 @@ async function entryMenu(id) {
   const entry = S.entries.find(e => e.id === id);
   if (!entry) return;
   const live = entry.runId === S.currentRunId;
-  const canCopy = live && !['photo', 'milestone'].includes(entry.type);
+  const canCopy = live && !['photo', 'milestone', 'env'].includes(entry.type);
   const actions = live ? [{ label: 'Bearbeiten', value: 'edit' }, ...(canCopy ? [{ label: 'Mit heutigem Datum wiederholen', value: 'copy' }] : []), { label: 'Löschen', value: 'delete', role: 'destructive' }]
     : [{ label: 'Ansehen', value: 'edit' }];
   const [title, sub] = entryTitle(entry);
@@ -640,6 +644,7 @@ async function entryMenu(id) {
   if (pick === 'edit') { if (!live) return toast('Archivierte Durchgänge sind nur lesbar'); openSheet(entry.type, entry); }
   else if (pick === 'copy') {
     const copy = { ...structuredClone(entry), id: uid(), ts: localIso() };
+    delete copy.checkId;
     S.entries.push(copy); ui.flash = copy.id;
     await save(); haptic('success'); render(); toast(`${TYPES[entry.type].label} wiederholt`);
   }
@@ -697,7 +702,7 @@ document.addEventListener('click', async (ev) => {
     wheel(box.querySelector('.wheel'));
     return;
   }
-  if (d.tab) { const same = ui.tab === d.tab; ui.tab = d.tab; ui.chartWeek = null; render(); window.scrollTo({ top: 0, behavior: same ? 'smooth' : 'instant' }); $(`.tab[data-tab="${d.tab}"]`)?.classList.add('pop'); }
+  if (d.tab) { const same = ui.tab === d.tab; ui.tab = d.tab; ui.chartWeek = null; if (d.tab === 'home' || d.tab === 'more') ui.runId = S.currentRunId; render(); window.scrollTo({ top: 0, behavior: same ? 'smooth' : 'instant' }); $(`.tab[data-tab="${d.tab}"]`)?.classList.add('pop'); }
   else if (d.new) { if (!isCurrent()) { ui.runId = S.currentRunId; render(); } openSheet(d.new); }
   else if (d.entry) { if (!isCurrent()) return toast('Archivierte Durchgänge sind nur lesbar'); const e = S.entries.find(e => e.id === d.entry); openSheet(e.type, e); }
   else if (t.matches('[data-close],.scrim')) closeSheet();
@@ -721,7 +726,16 @@ document.addEventListener('dblclick', (ev) => {
   const img = ev.target.closest('.sheet img[data-photo]');
   if (img) document.body.insertAdjacentHTML('beforeend', `<div class="lightbox"><img src="${img.src}" alt=""></div>`);
 });
-document.addEventListener('submit', (ev) => { if (ev.target.id === 'form') { ev.preventDefault(); submitSheet(ev.target); } });
+// Doppeltes Antippen verhindern: Speichern kann (z. B. beim Verkleinern eines Fotos) einen Moment dauern
+let saving = false;
+document.addEventListener('submit', async (ev) => {
+  if (ev.target.id !== 'form') return;
+  ev.preventDefault();
+  if (saving) return;
+  saving = true;
+  const btn = $('#sheet .save'); btn?.setAttribute('aria-busy', 'true');
+  try { await submitSheet(ev.target); } finally { saving = false; btn?.removeAttribute('aria-busy'); }
+});
 let startSaveTimer;
 document.addEventListener('input', (ev) => {
   const t = ev.target, form = $('#form');
@@ -757,7 +771,7 @@ document.addEventListener('change', async (ev) => {
   else if (d.name) { S.plants.find(p => p.id === d.name).name = t.value.trim() || 'Pflanze'; await save(); }
   else if (d.start) { const p = S.plants.find(p => p.id === d.plant); p.start[d.start] = t.value === '' ? null : parseFloat(t.value); await save(); }
   else if (d.toggle2 != null) { runPlants(S.currentRunId)[1].active = t.checked; await save(); render(); }
-  else if (d.import != null && t.files[0]) importBackup(t.files[0]);
+  else if (d.import != null && t.files[0]) { const f = t.files[0]; t.value = ''; importBackup(f); }
 });
 document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && check?.isOpen()) return; if (ev.key === 'Escape') { closeSheet(); document.querySelector('.lightbox')?.remove(); } });
 // Foto im Verlauf: Tipp auf das Vorschaubild öffnet Vollbild statt des Bearbeiten-Sheets

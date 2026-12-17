@@ -327,7 +327,7 @@ export function createCheck(A) {
     if (n.includes('braune spitzen')) out.push({ level: 'warn', title: 'Braune Spitzen', text: 'Oft zu viel Dünger. Die Dosis senken oder einmal nur mit Wasser gießen.' });
     if (n.includes('schädlinge')) out.push({ level: 'warn', title: 'Schädlinge', text: 'Blattunterseiten mit einer Lupe ansehen, Gelbtafeln aufhängen, befallene Blätter entfernen. Bei Trauermücken die Erde oben antrocknen lassen.' });
     // Unterphase und was als Nächstes kommt
-    if (stg?.next && stg.next.inDays <= 3) out.push({ level: 'info', title: `${stg.next.inDays <= 1 ? 'Ab morgen' : `In ${stg.next.inDays} Tagen`}: ${stg.next.label}`, text: `Dann gelten höhere Ziele: DLI ${stg.next.dli[0]}–${stg.next.dli[1]}, VPD ${A.fmtKpa(stg.next.vpd[0])}–${A.fmtKpa(stg.next.vpd[1])} kPa. Steigere das Licht langsam.` });
+    if (stg?.next && stg.next.inDays <= 3 && (stg.next.dli[0] !== stg.dli[0] || stg.next.vpd[0] !== stg.vpd[0])) out.push({ level: 'info', title: `${stg.next.inDays <= 1 ? 'Ab morgen' : `In ${stg.next.inDays} Tagen`}: ${stg.next.label}`, text: `Dann gelten höhere Ziele: DLI ${stg.next.dli[0]}–${stg.next.dli[1]}, VPD ${A.fmtKpa(stg.next.vpd[0])}–${A.fmtKpa(stg.next.vpd[1])} kPa. Steigere das Licht langsam.` });
     if (!st.climateOn && !st.lightOn) out.push({ level: 'info', title: 'Mehr Bewertung möglich', text: 'Wenn du beim nächsten Check Klima oder Licht misst, kann die App VPD und DLI für dich prüfen.' });
     // Warnungen zuerst
     return out.sort((a, b) => ({ warn: 0, info: 1, ok: 2 }[a.level] - { warn: 0, info: 1, ok: 2 }[b.level]));
@@ -382,7 +382,7 @@ export function createCheck(A) {
     if (a === 'cancel') return cancel();
     if (a === 'back') { haptic('light'); return back(); }
     if (a === 'next') { haptic('light'); return next(); }
-    if (a === 'close') return close();
+    if (a === 'close') { const S = A.S(); S.lastCheck = A.localIso(); A.save(); close(); A.render(); toast('Check abgeschlossen'); return; }
     if (a === 'save') return save();
     if (a === 'hours') { haptic('light'); return toggle('#ck-hours'); }
     if (a === 'env') { haptic('light'); return toggle(`#ck-x-${b.dataset.k}`); }
@@ -424,7 +424,14 @@ export function createCheck(A) {
   }
 
   // ---------- Speichern ----------
+  let saving = false;
   async function save() {
+    if (saving) return;
+    saving = true;
+    root.querySelector('[data-ck=save]')?.setAttribute('aria-busy', 'true');
+    try { await doSave(); } finally { saving = false; }
+  }
+  async function doSave() {
     const S = A.S(), ts = A.localIso(), runId = S.currentRunId, plantIds = st.plantIds, checkId = A.uid();
     const entries = A.runEntries();
     const add = (type, data, note = null) => S.entries.push({ id: A.uid(), runId, ts, plantIds: [...plantIds], type, data, note, checkId });
