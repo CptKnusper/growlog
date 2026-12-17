@@ -55,3 +55,25 @@ export function lastWaterAmounts(entries) {
   const last = entries.filter(x => x.type === 'water').sort((a, b) => a.ts < b.ts ? -1 : 1).pop();
   return last ? { top: last.data.top, bottom: last.data.bottom } : null;
 }
+
+// Phasen = Meilensteine in zeitlicher Reihenfolge. Die jüngste ist die aktuelle Phase.
+export const PHASE_ORDER = ['seed', 'germ', 'veg', 'flower', 'harvest'];
+
+export function phases(plant, entries, now = new Date()) {
+  const list = PHASE_ORDER.map(kind => ({ kind, start: milestoneDate(plant, entries, kind) }))
+    .filter(p => p.start).sort((a, b) => a.start < b.start ? -1 : 1);
+  return list.map((p, i) => {
+    const next = list[i + 1];
+    return next
+      ? { ...p, end: next.start, days: Math.max(1, dayNumber(p.start, new Date(next.start)) - 1), current: false }
+      : { ...p, end: null, days: dayNumber(p.start, now), current: true };
+  });
+}
+
+// Durchschnittlicher Abstand in Kalendertagen zwischen aufeinanderfolgenden Gießvorgängen ab `since`.
+export function waterInterval(plant, entries, since = null) {
+  const ts = forPlant(entries, 'water', plant.id).map(x => x.ts).filter(t => !since || t >= since);
+  if (ts.length < 2) return { avg: null, count: ts.length };
+  const gaps = ts.slice(1).map((t, i) => dayNumber(ts[i], new Date(t)) - 1);
+  return { avg: Math.round(gaps.reduce((a, b) => a + b, 0) / gaps.length * 10) / 10, count: ts.length };
+}

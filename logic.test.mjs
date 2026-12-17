@@ -78,3 +78,26 @@ test('lastWaterAmounts: most recent watering by ts, null when none', () => {
   assert.deepEqual(lastWaterAmounts(entries), { top: 1, bottom: 0.5 });
   assert.equal(lastWaterAmounts([]), null);
 });
+
+import { phases, waterInterval } from './logic.js';
+
+test('phases: milestones in time order, last one is current with day number', () => {
+  const entries = [
+    e('2026-09-08T12:00:00', 'milestone', ['p1'], { kind: 'germ' }),
+    e('2026-10-04T09:00:00', 'milestone', ['p1'], { kind: 'veg' }),
+    e('2026-09-05T12:00:00', 'milestone', ['p1'], { kind: 'seed' }),
+  ];
+  const ph = phases(luna, entries, now);
+  assert.deepEqual(ph.map(p => p.kind), ['seed', 'germ', 'veg']);
+  assert.deepEqual(ph.map(p => p.days), [3, 26, 15]);
+  assert.equal(ph[2].current, true);
+  assert.deepEqual(phases(mira, entries, now), []);
+});
+
+test('waterInterval: average calendar-day gap within the phase, null below two waterings', () => {
+  const w = (ts) => e(ts, 'water', ['p1'], { top: 0.1, bottom: 0.1 });
+  const entries = [w('2026-09-30T10:00:00'), w('2026-10-04T19:00:00'), w('2026-10-08T08:00:00'), w('2026-10-13T22:00:00')];
+  assert.deepEqual(waterInterval(luna, entries, '2026-10-04T09:00:00'), { avg: 4.5, count: 3 });
+  assert.deepEqual(waterInterval(luna, entries), { avg: 4.3, count: 4 });
+  assert.deepEqual(waterInterval(luna, entries, '2026-10-10T00:00:00'), { avg: null, count: 1 });
+});

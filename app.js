@@ -1,4 +1,4 @@
-import { plantStatus, currentEnv, weeklyWater, lastWaterAmounts, milestoneDate, dayNumber } from './logic.js';
+import { plantStatus, currentEnv, weeklyWater, lastWaterAmounts, milestoneDate, dayNumber, phases, waterInterval } from './logic.js';
 
 // ---------- Icons (Lucide, MIT) ----------
 const ICON = {
@@ -19,6 +19,9 @@ const ICON = {
   ruler: '<path d="M21.3 15.3a2.4 2.4 0 0 1 0 3.4l-2.6 2.6a2.4 2.4 0 0 1-3.4 0L2.7 8.7a2.41 2.41 0 0 1 0-3.4l2.6-2.6a2.41 2.41 0 0 1 3.4 0Z"/><path d="m14.5 12.5 2-2"/><path d="m11.5 9.5 2-2"/><path d="m8.5 6.5 2-2"/><path d="m17.5 15.5 2-2"/>',
   share: '<path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><path d="m16 6-4-4-4 4"/><path d="M12 2v13"/>',
   upload: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m17 8-5-5-5 5"/><path d="M12 3v12"/>',
+  repeat: '<path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/>',
+  check: '<path d="M20 6 9 17l-5-5"/>',
+  plus: '<path d="M5 12h14"/><path d="M12 5v14"/>',
   archive: '<rect width="20" height="5" x="2" y="3" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/>',
 };
 const icon = (n) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICON[n]}</svg>`;
@@ -35,6 +38,14 @@ const TYPES = {
 const PARAMS = { light: { label: 'Beleuchtung', unit: '%', icon: 'sun' }, pot: { label: 'Topfgröße', unit: 'l', icon: 'box' }, lamp: { label: 'Lampenabstand', unit: 'cm', icon: 'ruler' } };
 const KINDS = { seed: 'Samen gesetzt', germ: 'Gekeimt', veg: 'Vegetation begonnen', flower: 'Blüte begonnen', harvest: 'Geerntet' };
 const PLANT_COLORS = ['var(--p1)', 'var(--p2)'];
+// Phase = jüngster Meilenstein. `day(n)` ergibt die Zeile unter der großen Zahl.
+const PHASES = {
+  seed: { label: 'Aussaat', color: 'var(--ph-seed)', day: 'Tag seit Aussaat' },
+  germ: { label: 'Keimling', color: 'var(--ph-germ)', day: 'Tag der Keimlingsphase' },
+  veg: { label: 'Vegetation', color: 'var(--ph-veg)', day: 'Tag der Vegetationsphase' },
+  flower: { label: 'Blüte', color: 'var(--ph-flower)', day: 'Blütetag' },
+  harvest: { label: 'Ernte', color: 'var(--ph-harvest)', day: 'Tag seit der Ernte' },
+};
 
 // ---------- Hilfen ----------
 const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
@@ -101,22 +112,41 @@ function render() {
   hydratePhotos();
 }
 
-function header(sub) {
-  return `<header class="hdr"><h1>Growlog</h1><span>${sub}</span></header>`;
+function header(title, sub = '') {
+  return `<header class="hdr">${sub ? `<span>${sub}</span>` : ''}<h1>${title}</h1></header>`;
+}
+const row = (ic, tint, label, value, sub = '') =>
+  `<div class="field"><span class="lbl"><span class="tile" style="--t:${tint}">${icon(ic)}</span>${label}</span><span class="val">${value}${sub ? `<small>${sub}</small>` : ''}</span></div>`;
+
+function phaseStrip(ph) {
+  const total = ph.reduce((a, p) => a + p.days, 0);
+  const seg = ph.map(p => `<i class="${p.current ? 'on' : ''}" style="flex:${p.days};--c:${PHASES[p.kind].color}"></i>`).join('');
+  const lab = ph.map(p => `<span class="${p.current ? 'on' : ''}" style="flex:${Math.max(p.days, total * .16)};--c:${PHASES[p.kind].color}">${PHASES[p.kind].label}<b>${p.days} ${p.days === 1 ? 'Tag' : 'Tage'}</b></span>`).join('');
+  return `<div class="strip" aria-hidden="true">${seg}</div><div class="strip-l">${lab}</div>`;
 }
 
 function plantCard(p, entries) {
   const s = plantStatus(p, entries);
-  const env = [['light', s.env.light], ['pot', s.env.pot], ['lamp', s.env.lamp]].filter(([, v]) => v != null)
-    .map(([k, v]) => `<span>${PARAMS[k].label}<b>${fmtNum(v)} ${PARAMS[k].unit}</b></span>`).join('');
-  const main = s.stage === 'none'
-    ? `<div class="empty">Noch kein Meilenstein. Setze „Samen gesetzt“ oder „Gekeimt“, dann zählt die Karte mit.</div>`
-    : `<div class="day">${s.day}<small>${s.stage === 'germ' ? 'Tage seit Keimung' : 'Tage seit Aussaat'}</small></div>
-       ${s.flowerDay ? `<div class="flower">Blütetag <b>${s.flowerDay}</b></div>` : ''}`;
+  const ph = phases(p, entries);
+  const cur = ph.at(-1);
+  const multi = activePlants(p.runId).length > 1;
+  const name = `<div class="name">${multi ? `<span class="dot"></span>` : ''}${esc(p.name)}${cur && s.day ? `<span>${s.day} Tage alt</span>` : ''}</div>`;
+  const hero = !cur
+    ? `<div class="hero">${name}<p class="empty">Setze einen Meilenstein wie „Samen gesetzt“ oder „Gekeimt“. Ab dann zählt die App die Tage der aktuellen Phase.</p>
+       <button class="btn tinted" data-new="milestone">${icon('flag')} Meilenstein setzen</button></div>`
+    : `<div class="hero" style="--ph:${PHASES[cur.kind].color}">${name}
+       <div class="count"><span class="n">${cur.days}.</span><span class="what">${PHASES[cur.kind].day}</span></div>
+       ${phaseStrip(ph)}</div>`;
+  const iv = waterInterval(p, entries, cur?.start);
+  const interval = iv.avg != null
+    ? row('repeat', 'var(--blue)', 'Gießintervall', `alle ${fmtNum(iv.avg)} ${iv.avg === 1 ? 'Tag' : 'Tage'}`, `${iv.count}× in dieser Phase`)
+    : row('repeat', 'var(--blue)', 'Gießintervall', '–', iv.count ? 'ab dem 2. Gießen' : 'noch nicht gegossen');
   const water = s.lastWater
-    ? `<span>Gegossen<b>${s.lastWater.daysAgo === 0 ? 'heute' : s.lastWater.daysAgo === 1 ? 'gestern' : `vor ${s.lastWater.daysAgo} Tagen`}, ${fmtL(s.lastWater.liters)}</b></span>`
-    : `<span>Gegossen<b>noch nie</b></span>`;
-  return `<article class="plant" style="--pc:${plantColor(p)}"><div class="name">${esc(p.name)}</div>${main}<div class="meta">${water}${env}</div></article>`;
+    ? row('droplet', 'var(--cyan)', 'Gegossen', s.lastWater.daysAgo === 0 ? 'heute' : s.lastWater.daysAgo === 1 ? 'gestern' : `vor ${s.lastWater.daysAgo} Tagen`, fmtL(s.lastWater.liters))
+    : row('droplet', 'var(--cyan)', 'Gegossen', 'noch nie');
+  const tints = { light: 'var(--yellow)', pot: 'var(--brown)', lamp: 'var(--indigo)' };
+  const env = Object.keys(PARAMS).filter(k => s.env[k] != null).map(k => row(PARAMS[k].icon, tints[k], PARAMS[k].label, `${fmtNum(s.env[k])} ${PARAMS[k].unit}`)).join('');
+  return `<article class="group plant" style="--pc:${plantColor(p)}">${hero}${interval}${water}${env}</article>`;
 }
 
 function entryTitle(e) {
@@ -137,22 +167,36 @@ function entryTitle(e) {
 function entryRow(e) {
   const [title, sub] = entryTitle(e);
   const all = activePlants(e.runId).length;
-  const who = e.plantIds.length >= all && all > 1 ? 'beide' : e.plantIds.map(plantName).map(esc).join(', ');
+  const who = all <= 1 ? '' : e.plantIds.length >= all ? 'beide' : e.plantIds.map(plantName).map(esc).join(', ');
   const note = e.type !== 'note' && e.note ? esc(e.note) : '';
   const subline = [sub, who, note].filter(Boolean).join(' · ');
   const ic = e.type === 'photo' ? `<img data-photo="${e.data.photoId}" alt="">` : icon(TYPES[e.type].icon);
-  return `<button class="row" data-entry="${e.id}"><span class="ic">${ic}</span><span class="t">${title}<small>${subline}</small></span><time>${fmtTime(e.ts)}</time></button>`;
+  const tint = e.type === 'milestone' ? (PHASES[e.data.kind]?.color ?? 'var(--green)') : `var(--t-${e.type})`;
+  return `<button class="row" data-entry="${e.id}"><span class="ic" style="--t:${tint}">${ic}</span><span class="body"><span class="t">${title}<small>${subline}</small></span><time>${fmtTime(e.ts)}</time></span></button>`;
+}
+function feed(entries) {
+  let out = '', open = '';
+  for (const e of entries) {
+    const k = dateKey(e.ts);
+    if (k !== open) { out += `${open ? '</div>' : ''}<h3 class="sec">${fmtDay(e.ts)}</h3><div class="group">`; open = k; }
+    out += entryRow(e);
+  }
+  return out + (open ? '</div>' : '');
 }
 
 function home() {
   const entries = runEntries();
   const plants = activePlants();
   const last = [...entries].sort(byTsDesc).slice(0, 5);
-  return `${header(new Date().toLocaleDateString('de-AT', { weekday: 'long', day: 'numeric', month: 'long' }))}
+  const [first, ...rest] = Object.entries(TYPES);
+  return `${header('Heute', new Date().toLocaleDateString('de-AT', { weekday: 'long', day: 'numeric', month: 'long' }))}
     <section class="plants">${plants.map(p => plantCard(p, entries)).join('')}</section>
-    <section class="acts">${Object.entries(TYPES).map(([t, v], i) => `<button class="act ${i === 0 ? 'primary' : ''}" data-new="${t}">${icon(v.icon)}${v.label}</button>`).join('')}</section>
-    <h2>Zuletzt</h2>
-    <section class="feed">${last.length ? last.map(e => `<div class="day-h">${fmtDay(e.ts)}</div>${entryRow(e)}`).join('') : '<div class="nothing">Noch keine Einträge. Tippe oben auf eine Aktion.</div>'}</section>`;
+    <section class="acts">
+      <button class="btn" data-new="${first[0]}">${icon(first[1].icon)}${first[1].label}</button>
+      <div class="circles">${rest.map(([t, v]) => `<button class="circ" data-new="${t}" style="--t:var(--t-${t})"><span>${icon(v.icon)}</span>${v.label}</button>`).join('')}</div>
+    </section>
+    <h2 class="title2">Zuletzt</h2>
+    <section class="feed">${last.length ? feed(last) : '<div class="nothing">Noch keine Einträge. Tippe oben auf „Gießen“ oder eine andere Aktion.</div>'}</section>`;
 }
 
 function history() {
@@ -165,14 +209,8 @@ function history() {
   let entries = runEntries().sort(byTsDesc);
   if (ui.filterPlant) entries = entries.filter(e => e.plantIds.includes(ui.filterPlant));
   if (ui.filterType) entries = entries.filter(e => e.type === ui.filterType);
-  let lastDay = '', out = '';
-  for (const e of entries) {
-    const k = dateKey(e.ts);
-    if (k !== lastDay) { out += `<div class="day-h">${fmtDay(e.ts)}</div>`; lastDay = k; }
-    out += entryRow(e);
-  }
-  return `${header(`${entries.length} Einträge`)}${runSel ? `<div class="field" style="border:0">${runSel}</div>` : ''}${chips}
-    <section class="feed">${out || '<div class="nothing">Keine Einträge für diese Auswahl.</div>'}</section>`;
+  return `${header('Verlauf', `${entries.length} ${entries.length === 1 ? 'Eintrag' : 'Einträge'}`)}${runSel ? `<div class="group"><div class="field"><span class="lbl">Durchgang</span>${runSel}</div></div>` : ''}${chips}
+    <section class="feed">${feed(entries) || '<div class="nothing">Keine Einträge für diese Auswahl.</div>'}</section>`;
 }
 
 function chart() {
@@ -201,37 +239,39 @@ function chart() {
   const legend = `<div class="legend">${plants.map(p => `<span style="--pc:${plantColor(p)}"><i></i>${esc(p.name)}</span>`).join('')}<span style="--pc:var(--muted)"><i></i>oben</span><span style="--pc:var(--muted)"><i class="lo"></i>unten</span></div>`;
 
   // Meilensteine je Pflanze
-  const rows = plants.map(p => ({ p, ms: Object.keys(KINDS).map(k => [k, milestoneDate(p, entries, k)]).filter(([, ts]) => ts) })).filter(r => r.ms.length);
-  const tl = rows.map(({ p, ms }) => `<div class="card" style="--pc:${plantColor(p)}"><b>${esc(p.name)}</b>${ms.map(([k, ts]) => `<div class="field"><span>${KINDS[k]}</span><span>${fmtDay(ts)} · Tag ${dayNumber(ts)}</span></div>`).join('')}</div>`).join('');
+  const rows = plants.map(p => ({ p, ph: phases(p, entries) })).filter(r => r.ph.length);
+  const tl = rows.map(({ p, ph }) => `<h3 class="sec">${esc(p.name)}</h3><div class="group">
+    <div class="hero slim">${phaseStrip(ph)}</div>
+    ${ph.map(x => `<div class="field"><span class="lbl"><span class="tile" style="--t:${PHASES[x.kind].color}">${icon('flag')}</span>${KINDS[x.kind]}</span><span class="val">${fmtDay(x.start)}<small>${x.current ? `seit ${x.days} ${x.days === 1 ? 'Tag' : 'Tagen'}` : `${x.days} ${x.days === 1 ? 'Tag' : 'Tage'} lang`}</small></span></div>`).join('')}</div>`).join('');
 
-  return `${header('Liter pro Woche')}
+  return `${header('Grafik', 'Liter pro Woche')}
     <div class="card"><svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Gießmenge pro Woche">${grid}${bars}</svg>${legend}<div class="readout">${readout}</div></div>
-    ${tl ? `<h2>Meilensteine</h2>${tl}` : ''}`;
+    ${tl ? `<h2 class="title2">Phasen</h2>${tl}` : ''}`;
 }
 
 function more() {
   const plants = runPlants(S.currentRunId);
   const p2 = plants[1];
   const startFields = (p) => Object.entries(PARAMS).map(([k, v]) =>
-    `<div class="field"><label>${v.label}</label><input type="number" inputmode="decimal" step="any" data-start="${k}" data-plant="${p.id}" value="${p.start[k] ?? ''}" placeholder="${v.unit}"></div>`).join('');
-  const plantCard = (p) => `<div class="card" style="--pc:${plantColor(p)}">
-      <div class="field"><label>Name</label><input data-name="${p.id}" value="${esc(p.name)}" maxlength="24"></div>${startFields(p)}</div>`;
-  return `${header('Einstellungen')}
-    <h2>Pflanzen</h2>
+    `<div class="field"><label class="lbl" for="s-${k}-${p.id}">${v.label}</label><span class="unit"><input id="s-${k}-${p.id}" type="number" inputmode="decimal" step="any" data-start="${k}" data-plant="${p.id}" value="${p.start[k] ?? ''}" placeholder="–">${v.unit}</span></div>`).join('');
+  const plantCard = (p) => `<div class="group" style="--pc:${plantColor(p)}">
+      <div class="field"><label class="lbl" for="n-${p.id}">Name</label><input id="n-${p.id}" data-name="${p.id}" value="${esc(p.name)}" maxlength="24"></div>${startFields(p)}</div>`;
+  return `${header('Mehr')}
+    <h3 class="sec">Pflanzen</h3>
     ${plantCard(plants[0])}
-    <div class="card"><div class="field"><span>Zweite Pflanze</span><label class="switch"><input type="checkbox" data-toggle2 ${p2?.active ? 'checked' : ''}></label></div></div>
+    <div class="group"><div class="field"><span class="lbl">Zweite Pflanze</span><label class="switch"><input type="checkbox" data-toggle2 ${p2?.active ? 'checked' : ''} aria-label="Zweite Pflanze"></label></div></div>
     ${p2?.active ? plantCard(p2) : ''}
-    <p class="hint">Die Werte oben sind die Startwerte. Spätere Änderungen hältst du mit der Aktion „Umgebung“ fest.</p>
-    <h2>Durchgang</h2>
-    <div class="card"><button class="btn ghost" data-finish>${icon('archive')} Durchgang abschließen</button>
-    <p class="hint">Archiviert alle Einträge und beginnt einen neuen Durchgang mit denselben Pflanzen. Alte Durchgänge bleiben im Verlauf lesbar.</p></div>
-    <h2>Sicherung</h2>
-    <div class="card">
-      <button class="btn ghost" data-export>${icon('share')} Sicherung exportieren</button>
-      <label class="btn ghost file" style="padding:14px">${icon('upload')} Sicherung importieren<input type="file" accept=".json,application/json" data-import></label>
-      <p class="hint">Der Export enthält alle Durchgänge, Einträge und Fotos als eine Datei. Lege sie in iCloud Drive ab. Ein Import ersetzt alle Daten in der App.</p>
+    <p class="hint">Das sind die Startwerte. Spätere Änderungen hältst du mit der Aktion „Umgebung“ fest.</p>
+    <h3 class="sec">Durchgang</h3>
+    <div class="group"><button class="link" data-finish>${icon('archive')} Durchgang abschließen</button></div>
+    <p class="hint">Archiviert alle Einträge und beginnt einen neuen Durchgang mit denselben Pflanzen. Alte Durchgänge bleiben im Verlauf lesbar.</p>
+    <h3 class="sec">Sicherung</h3>
+    <div class="group">
+      <button class="link" data-export>${icon('share')} Sicherung exportieren</button>
+      <label class="link pick">${icon('upload')} Sicherung importieren<input type="file" accept=".json,application/json" data-import></label>
     </div>
-    <h2>Installation</h2>
+    <p class="hint">Der Export enthält alle Durchgänge, Einträge und Fotos als eine Datei. Lege sie in iCloud Drive ab. Ein Import ersetzt alle Daten in der App.</p>
+    <h3 class="sec">Installation</h3>
     <p class="hint">In Safari auf <b>Teilen</b> und dann <b>Zum Home-Bildschirm</b> tippen. Die App läuft danach auch offline.</p>`;
 }
 
@@ -260,34 +300,33 @@ function openSheet(type, entry = null) {
     const last = entry ? d : (lastWaterAmounts(runEntries()) ?? { top: 1, bottom: 0 });
     const stepper = (name, val) => `<div class="stepper"><button type="button" data-step="-0.1" data-for="${name}">−</button><input type="number" name="${name}" value="${(+val).toFixed(1)}" step="0.1" min="0" inputmode="decimal"><button type="button" data-step="0.1" data-for="${name}">+</button></div>`;
     const products = [...new Set(S.entries.flatMap(e => [e.data.feed?.product, e.type === 'feed' ? e.data.product : null]).filter(Boolean))];
-    body = `<div class="field"><label>Von oben</label>${stepper('top', last.top)}</div>
-      <div class="field"><label>Von unten</label>${stepper('bottom', last.bottom)}</div>
-      <div class="field"><span>Gesamt</span><span class="total" id="total">${fmtL(last.top + last.bottom)}</span></div>
-      <details ${d.feed ? 'open' : ''}><summary>Mit Dünger</summary>
-        <div class="field"><label>Produkt</label><input name="product" list="products" value="${esc(d.feed?.product ?? '')}" placeholder="Name"><datalist id="products">${products.map(p => `<option value="${esc(p)}">`).join('')}</datalist></div>
-        <div class="field"><label>Dosis</label><input name="dose" type="number" step="any" inputmode="decimal" value="${d.feed?.dose ?? ''}" placeholder="ml/l"></div>
+    body = `<div class="group"><div class="field"><label class="lbl">Von oben</label>${stepper('top', last.top)}</div>
+      <div class="field"><label class="lbl">Von unten</label>${stepper('bottom', last.bottom)}</div>
+      <div class="field"><span class="lbl">Gesamt</span><span class="total" id="total">${fmtL(last.top + last.bottom)}</span></div></div>
+      <details class="group" ${d.feed ? 'open' : ''}><summary>Mit Dünger</summary>
+        <div class="field"><label class="lbl">Produkt</label><input name="product" list="products" value="${esc(d.feed?.product ?? '')}" placeholder="Name"><datalist id="products">${products.map(p => `<option value="${esc(p)}">`).join('')}</datalist></div>
+        <div class="field"><label class="lbl">Dosis</label><input name="dose" type="number" step="any" inputmode="decimal" value="${d.feed?.dose ?? ''}" placeholder="ml/l"></div>
       </details>`;
   } else if (type === 'feed') {
     const products = [...new Set(S.entries.flatMap(e => [e.data.feed?.product, e.type === 'feed' ? e.data.product : null]).filter(Boolean))];
-    body = `<div class="field"><label>Produkt</label><input name="product" list="products" value="${esc(d.product ?? '')}" placeholder="Name" required><datalist id="products">${products.map(p => `<option value="${esc(p)}">`).join('')}</datalist></div>
-      <div class="field"><label>Dosis</label><input name="dose" type="number" step="any" inputmode="decimal" value="${d.dose ?? ''}" placeholder="ml/l" required></div>`;
+    body = `<div class="group"><div class="field"><label class="lbl">Produkt</label><input name="product" list="products" value="${esc(d.product ?? '')}" placeholder="Name" required><datalist id="products">${products.map(p => `<option value="${esc(p)}">`).join('')}</datalist></div>
+      <div class="field"><label class="lbl">Dosis</label><input name="dose" type="number" step="any" inputmode="decimal" value="${d.dose ?? ''}" placeholder="ml/l" required></div></div>`;
   } else if (type === 'env') {
-    body = `<div class="field"><label>Was</label><select name="param">${Object.entries(PARAMS).map(([k, v]) => `<option value="${k}" ${d.param === k ? 'selected' : ''}>${v.label}</option>`).join('')}</select></div>
-      <div class="field"><span>Bisher</span><span class="from" id="from"></span></div>
-      <div class="field"><label>Neu</label><input name="to" type="number" step="any" inputmode="decimal" value="${d.to ?? ''}" required></div>`;
+    body = `<div class="group"><div class="field"><label class="lbl">Was</label><select name="param">${Object.entries(PARAMS).map(([k, v]) => `<option value="${k}" ${d.param === k ? 'selected' : ''}>${v.label}</option>`).join('')}</select></div>
+      <div class="field"><span class="lbl">Bisher</span><span class="from" id="from"></span></div>
+      <div class="field"><label class="lbl">Neu</label><input name="to" type="number" step="any" inputmode="decimal" value="${d.to ?? ''}" required></div></div>`;
   } else if (type === 'milestone') {
-    body = `<div class="chips">${Object.entries(KINDS).map(([k, v]) => `<label class="chip"><input type="radio" name="kind" value="${k}" ${d.kind === k ? 'checked' : ''} required>${v}</label>`).join('')}</div>`;
+    body = `<div class="group checks">${Object.entries(KINDS).map(([k, v]) => `<label class="field"><span class="lbl"><span class="tile" style="--t:${PHASES[k].color}">${icon('flag')}</span>${v}</span><input type="radio" name="kind" value="${k}" ${d.kind === k ? 'checked' : ''} required><span class="tick">${icon('check')}</span></label>`).join('')}</div>`;
   } else if (type === 'photo') {
-    body = entry ? `<img data-photo="${d.photoId}" alt="" style="width:100%;border-radius:12px">`
+    body = entry ? `<img data-photo="${d.photoId}" alt="" class="shot">`
       : `<label class="file" id="filebox">${icon('camera')}<br>Foto aufnehmen oder auswählen<input type="file" name="photo" accept="image/*" required></label>`;
   }
-  const noteField = `<div class="field col"><label>${type === 'note' ? 'Notiz' : 'Notiz (optional)'}</label><textarea name="note" rows="${type === 'note' ? 4 : 2}" ${type === 'note' ? 'required' : ''}>${esc(entry?.note ?? '')}</textarea></div>`;
-  $('#sheet').innerHTML = `<div class="grip"></div><button class="close" data-close aria-label="Schließen">${icon('x')}</button>
-    <h2>${icon(TYPES[type].icon)}${TYPES[type].label}</h2>
-    <form id="form">${chips}${body}${noteField}
-      <div class="field"><label>Zeitpunkt</label><input type="datetime-local" name="ts" value="${entry?.ts ?? localIso()}" required></div>
-      <button class="btn" type="submit">${entry ? 'Änderungen speichern' : 'Speichern'}</button>
-      ${entry ? `<button class="btn danger" type="button" data-delete>${icon('trash')} Eintrag löschen</button>` : ''}
+  const noteField = `<div class="field col"><label class="lbl">${type === 'note' ? 'Notiz' : 'Notiz (optional)'}</label><textarea name="note" rows="${type === 'note' ? 4 : 2}" ${type === 'note' ? 'required' : ''}>${esc(entry?.note ?? '')}</textarea></div>`;
+  $('#sheet').innerHTML = `<div class="grip"></div>
+    <div class="nav"><button type="button" data-close>Abbrechen</button><h2>${TYPES[type].label}</h2><button type="submit" form="form" class="save">${entry ? 'Speichern' : 'Hinzufügen'}</button></div>
+    <form id="form">${chips}${body}<div class="group">${noteField}
+      <div class="field"><label class="lbl">Zeitpunkt</label><input type="datetime-local" name="ts" value="${entry?.ts ?? localIso()}" required></div></div>
+      ${entry ? `<div class="group"><button class="link danger" type="button" data-delete>${icon('trash')} Eintrag löschen</button></div>` : ''}
     </form>`;
   document.body.classList.add('sheet-open');
   refreshEnvFrom();
@@ -361,7 +400,7 @@ async function submitSheet(form) {
   await save();
   closeSheet();
   render();
-  toast(entry ? 'Gespeichert' : `${TYPES[type].label} gespeichert`);
+  toast(entry ? 'Gespeichert' : `${TYPES[type].label} hinzugefügt`);
 }
 
 async function deleteEntry(entry) {
