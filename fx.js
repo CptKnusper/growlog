@@ -266,7 +266,11 @@ export function wheel(root) {
       input.dispatchEvent(new Event('input', { bubbles: true }));
     }
   };
-  list.addEventListener('scroll', () => { if (!raf) raf = requestAnimationFrame(paint); root.dataset.live = '1'; }, { passive: true });
+  let initAt = Infinity;
+  list.addEventListener('scroll', () => {
+    if (!raf) raf = requestAnimationFrame(paint);
+    if (performance.now() - initAt > 150) root.dataset.live = '1'; // erst echte Bewegung zählt als Eingabe
+  }, { passive: true });
   items.forEach((n, k) => n.addEventListener('click', () => list.scrollTo({ top: k * ITEM, behavior: reduced() ? 'auto' : 'smooth' })));
   root.addEventListener('keydown', (e) => {
     const d = { ArrowUp: -1, ArrowDown: 1, PageUp: -10, PageDown: 10 }[e.key];
@@ -275,5 +279,8 @@ export function wheel(root) {
     list.scrollTo({ top: Math.max(0, Math.min(values.length - 1, idx + d)) * ITEM, behavior: 'auto' });
   });
   const start = nearest(input.value === '' ? values[Math.floor(values.length / 2)] : +input.value);
-  requestAnimationFrame(() => { list.scrollTop = start * ITEM; paint(); });
+  // Startposition setzen, sobald das Rad sichtbar ist (z. B. erst nach dem Aufklappen eines Abschnitts)
+  const place = () => { initAt = performance.now(); list.scrollTop = start * ITEM; paint(); };
+  if (list.clientHeight) requestAnimationFrame(place);
+  else { const ro = new ResizeObserver(() => { if (list.clientHeight) { ro.disconnect(); place(); } }); ro.observe(list); }
 }

@@ -255,7 +255,7 @@ details[open] summary::after { transform: rotate(45deg); }
 @media (prefers-reduced-motion: reduce) {
   .sheet, .scrim, .navbar, .hdr { transition: none; }
   .toast, .tab.pop svg.i, .swipe.new, .swipe.new > .row { animation: none; }
-  .dlg-panel, .fab, .row, .swipe-del { transition: none !important; }
+  .dlg-panel, .fab, .row, .swipe-del, .expand { transition: none !important; }
   .btn:active, .chip:active, .circ:active span, .tab:active svg.i, .stepper button:active, .sheet .nav button:active, .link:active svg.i, .row:active .ic { transform: none; }
 }
 
@@ -299,3 +299,14 @@ body.sheet-open .fab { opacity: 0; transform: scale(.4); }
 .wheel-col > span { display: block; text-align: center; color: var(--sec); font-size: .7647rem; margin-bottom: 2px; }
 .wheels .wheel { margin: 0; }
 .wheels .wheel-unit { left: calc(50% + 26px); }
+/* Aufklappbares Rad in Listen (Startwerte) */
+.pick-row { width: 100%; text-align: left; }
+.pick-row:active { background: var(--press); }
+.pick-row[aria-expanded="true"] .val { color: var(--accent); }
+.group > .expand::before { display: none; }
+.expand { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .35s cubic-bezier(.32, .72, 0, 1); }
+.expand > div { min-height: 0; overflow: hidden; }
+.expand.open { grid-template-rows: 1fr; }
+.expand .wheel { margin: 0 8px 8px; opacity: 0; transition: opacity .25s; }
+.expand.open .wheel { opacity: 1; }
+.wheel[data-unit="ml/l"] .wheel-unit { left: calc(50% + 24px); }

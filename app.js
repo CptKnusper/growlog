@@ -273,8 +273,14 @@ function chart() {
 function more() {
   const plants = runPlants(S.currentRunId);
   const p2 = plants[1];
-  const startFields = (p) => Object.entries(PARAMS).map(([k, v]) =>
-    `<div class="field"><label class="lbl" for="s-${k}-${p.id}">${v.label}</label><span class="unit"><input id="s-${k}-${p.id}" type="number" inputmode="decimal" step="any" data-start="${k}" data-plant="${p.id}" value="${p.start[k] ?? ''}" placeholder="–">${v.unit}</span></div>`).join('');
+  // Beleuchtung und Lampenabstand: Tipp auf die Zeile klappt ein Zahlenrad auf (wie in den iOS-Einstellungen)
+  const startFields = (p) => Object.entries(PARAMS).map(([k, v]) => {
+    const w = WHEELS[k];
+    if (!w) return `<div class="field"><label class="lbl" for="s-${k}-${p.id}">${v.label}</label><span class="unit"><input id="s-${k}-${p.id}" type="number" inputmode="decimal" step="any" data-start="${k}" data-plant="${p.id}" value="${p.start[k] ?? ''}" placeholder="–">${v.unit}</span></div>`;
+    const id = `${k}-${p.id}`;
+    return `<button type="button" class="field pick-row" data-expand="${id}" aria-expanded="false" aria-controls="x-${id}"><span class="lbl">${v.label}</span><span class="val" id="v-${id}">${p.start[k] != null ? `${fmtNum(p.start[k])} ${v.unit}` : '–'}</span></button>
+      <div class="expand" id="x-${id}"><div><div class="wheel" data-min="${w.min}" data-max="${w.max}" data-step="${w.step}" data-unit="${v.unit}" aria-label="${v.label}"><input type="hidden" data-start-wheel="${k}" data-plant="${p.id}" value="${p.start[k] ?? w.start}"></div></div></div>`;
+  }).join('');
   const plantCard = (p) => `<div class="group" style="--pc:${plantColor(p)}">
       <div class="field"><label class="lbl" for="n-${p.id}">Name</label><input id="n-${p.id}" data-name="${p.id}" value="${esc(p.name)}" maxlength="24"></div>${startFields(p)}</div>`;
   return `${header('Mehr')}
@@ -327,12 +333,12 @@ function openSheet(type, entry = null) {
       <div class="field"><span class="lbl">Gesamt</span><span class="total" id="total">${fmtL(last.top + last.bottom)}</span></div></div>
       <details class="group" ${d.feed ? 'open' : ''}><summary>Mit Dünger</summary>
         <div class="field"><label class="lbl">Produkt</label><input name="product" list="products" value="${esc(d.feed?.product ?? '')}" placeholder="Name"><datalist id="products">${products.map(p => `<option value="${esc(p)}">`).join('')}</datalist></div>
-        <div class="field"><label class="lbl">Dosis</label><input name="dose" type="number" step="any" inputmode="decimal" value="${d.feed?.dose ?? ''}" placeholder="ml/l"></div>
+        ${doseField(d.feed?.dose)}
       </details>`;
   } else if (type === 'feed') {
     const products = [...new Set(S.entries.flatMap(e => [e.data.feed?.product, e.type === 'feed' ? e.data.product : null]).filter(Boolean))];
     body = `<div class="group"><div class="field"><label class="lbl">Produkt</label><input name="product" list="products" value="${esc(d.product ?? '')}" placeholder="Name" required><datalist id="products">${products.map(p => `<option value="${esc(p)}">`).join('')}</datalist></div>
-      <div class="field"><label class="lbl">Dosis</label><input name="dose" type="number" step="any" inputmode="decimal" value="${d.dose ?? ''}" placeholder="ml/l" required></div></div>`;
+      ${doseField(d.dose)}</div>`;
   } else if (type === 'env') {
     body = `<div class="group"><div class="field"><label class="lbl">Was</label><select name="param">${Object.entries(PARAMS).map(([k, v]) => `<option value="${k}" ${d.param === k ? 'selected' : ''}>${v.label}</option>`).join('')}</select></div>
       <div class="field"><span class="lbl">Bisher</span><span class="from" id="from"></span></div>
@@ -361,6 +367,13 @@ function selectedPlantIds(form) {
   const ids = [...form.querySelectorAll('input[name=plant]:checked')].map(i => i.value);
   return ids.length ? ids : activePlants().map(p => p.id);
 }
+// Dünger-Dosis als Zahlenrad (0–10 ml/l in 0,5er-Schritten); Startwert: zuletzt verwendete Dosis
+function lastDose() {
+  const e = [...S.entries].sort(byTsDesc).find(e => e.type === 'feed' || e.data?.feed);
+  return e ? (e.type === 'feed' ? e.data.dose : e.data.feed.dose) : 2;
+}
+const doseField = (value) => `<div class="field col wheel-field"><span class="lbl">Dosis</span><div class="wheel" data-min="0" data-max="${Math.max(10, Math.ceil(+value || 0))}" data-step="0.5" data-dec="1" data-unit="ml/l" aria-label="Dosis"><input type="hidden" name="dose" value="${value ?? lastDose()}"></div></div>`;
+
 // Neuer Wert: Beleuchtung und Lampenabstand über ein Zahlenrad, Topfgröße als Zahl
 const WHEELS = { light: { min: 0, max: 100, step: 1, start: 50 }, lamp: { min: 10, max: 100, step: 5, start: 40 } };
 function toField(param, value) {
@@ -521,10 +534,17 @@ async function importBackup(file) {
 // ---------- Ereignisse (eine Delegation für alles) ----------
 document.addEventListener('click', async (ev) => {
   if (isHapticTarget(ev.target)) return;
-  const t = ev.target.closest('[data-tab],[data-new],[data-entry],[data-close],[data-delete],[data-swipe-del],[data-step],[data-fplant],[data-ftype],[data-week],[data-finish],[data-export],.scrim,.lightbox,img[data-photo]');
+  const t = ev.target.closest('[data-expand],[data-tab],[data-new],[data-entry],[data-close],[data-delete],[data-swipe-del],[data-step],[data-fplant],[data-ftype],[data-week],[data-finish],[data-export],.scrim,.lightbox,img[data-photo]');
   if (!t) return;
   const d = t.dataset;
-  if (d.tab || d.new || d.step || d.fplant || d.ftype) haptic();
+  if (d.tab || d.new || d.step || d.fplant || d.ftype || d.expand) haptic();
+  if (d.expand) {
+    const box = $(`#x-${d.expand}`), open = !box.classList.contains('open');
+    document.querySelectorAll('.expand.open').forEach(x => { x.classList.remove('open'); document.querySelector(`[data-expand="${x.id.slice(2)}"]`)?.setAttribute('aria-expanded', 'false'); });
+    box.classList.toggle('open', open); t.setAttribute('aria-expanded', String(open));
+    wheel(box.querySelector('.wheel'));
+    return;
+  }
   if (d.tab) { const same = ui.tab === d.tab; ui.tab = d.tab; ui.chartWeek = null; render(); window.scrollTo({ top: 0, behavior: same ? 'smooth' : 'instant' }); $(`.tab[data-tab="${d.tab}"]`)?.classList.add('pop'); }
   else if (d.new) { if (!isCurrent()) { ui.runId = S.currentRunId; render(); } openSheet(d.new); }
   else if (d.entry) { if (!isCurrent()) return toast('Archivierte Durchgänge sind nur lesbar'); const e = S.entries.find(e => e.id === d.entry); openSheet(e.type, e); }
@@ -550,8 +570,16 @@ document.addEventListener('dblclick', (ev) => {
   if (img) document.body.insertAdjacentHTML('beforeend', `<div class="lightbox"><img src="${img.src}" alt=""></div>`);
 });
 document.addEventListener('submit', (ev) => { if (ev.target.id === 'form') { ev.preventDefault(); submitSheet(ev.target); } });
+let startSaveTimer;
 document.addEventListener('input', (ev) => {
   const t = ev.target, form = $('#form');
+  if (t.dataset.startWheel && t.closest('.wheel')?.dataset.live) {
+    const k = t.dataset.startWheel, p = S.plants.find(p => p.id === t.dataset.plant);
+    p.start[k] = parseFloat(t.value);
+    $(`#v-${k}-${p.id}`).textContent = `${fmtNum(p.start[k])} ${PARAMS[k].unit}`;
+    clearTimeout(startSaveTimer); startSaveTimer = setTimeout(save, 400);
+    return;
+  }
   if (form && (t.name === 'top' || t.name === 'bottom')) $('#total').textContent = fmtL((+form.top.value || 0) + (+form.bottom.value || 0));
 });
 document.addEventListener('change', async (ev) => {
