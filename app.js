@@ -1,3 +1,4 @@
+import { haptic, isHapticTarget, toast, askSheet, alertSheet, countTo, collapse, rowGestures, sheetDrag, watchVisible } from './fx.js';
 import { plantStatus, currentEnv, weeklyWater, lastWaterAmounts, milestoneDate, dayNumber, phases, waterInterval, nextWater } from './logic.js';
 
 // ---------- Icons (Lucide, MIT) ----------
@@ -84,7 +85,8 @@ const dbKeys = (store) => tx(store, 'readonly', s => s.getAllKeys());
 
 // ---------- Zustand ----------
 let S;
-const ui = { tab: 'home', sheet: null, runId: null, filterPlant: null, filterType: null, chartWeek: null };
+const ui = { tab: 'home', sheet: null, runId: null, filterPlant: null, filterType: null, chartWeek: null, flash: null };
+const shownCounts = new Map(); // zuletzt angezeigte Tageszahl je Pflanze, für die Zähl-Animation
 const photoUrls = new Map();
 
 function newRun(names = ['Pflanze 1', 'Pflanze 2'], starts = [{}, {}], twoPlants = true) {
@@ -112,6 +114,19 @@ function render() {
   $('#tabs').innerHTML = [['home', 'Heute', 'home'], ['history', 'Verlauf', 'list'], ['chart', 'Grafik', 'chart'], ['more', 'Mehr', 'more']]
     .map(([id, label, ic]) => `<button class="tab ${ui.tab === id ? 'on' : ''}" data-tab="${id}">${icon(ic)}${label}</button>`).join('');
   hydratePhotos();
+  afterRender();
+}
+
+// Nach jedem Rendern: Zahlen hochzählen, neuen Eintrag markieren, schwebenden Gießen-Button steuern
+function afterRender() {
+  for (const n of document.querySelectorAll('.count .n[data-count]')) {
+    const to = +n.dataset.count, key = n.dataset.key, from = shownCounts.get(key) ?? 0;
+    shownCounts.set(key, to);
+    countTo(n, to, { from, dur: from ? 450 : 800, fmt: (v) => `${Math.max(1, Math.round(v))}.` });
+  }
+  ui.flash = null;
+  const fab = $('.fab');
+  watchVisible(fab ? $('.acts .btn') : null, (visible) => fab?.classList.toggle('show', !visible));
 }
 
 function header(title, sub = '') {
@@ -137,7 +152,7 @@ function plantCard(p, entries) {
     ? `<div class="hero">${name}<p class="empty">Setze einen Meilenstein wie „Samen gesetzt“ oder „Gekeimt“. Ab dann zählt die App die Tage der aktuellen Phase.</p>
        <button class="btn tinted" data-new="milestone">${icon('flag')} Meilenstein setzen</button></div>`
     : `<div class="hero">${name}
-       <div class="count"><span class="n">${cur.days}.</span><span class="what">${PHASES[cur.kind].day}</span></div>
+       <div class="count"><span class="n" data-count="${cur.days}" data-key="${p.id}">${cur.days}.</span><span class="what">${PHASES[cur.kind].day}</span></div>
        ${phaseStrip(ph)}</div>`;
   const iv = waterInterval(p, entries, cur?.start);
   const interval = iv.avg != null
@@ -176,7 +191,8 @@ function entryRow(e) {
   const note = e.type !== 'note' && e.note ? esc(e.note) : '';
   const subline = [sub, who, note].filter(Boolean).join(' · ');
   const ic = e.type === 'photo' ? `<img data-photo="${e.data.photoId}" alt="">` : icon(TYPES[e.type].icon);
-  return `<button class="row" data-entry="${e.id}"><span class="ic">${ic}</span><span class="body"><span class="t">${title}<small>${subline}</small></span><time>${fmtTime(e.ts)}</time></span></button>`;
+  const live = e.runId === S.currentRunId;
+  return `<div class="swipe ${ui.flash === e.id ? 'new' : ''}" data-id="${e.id}" data-swipe="${live ? 1 : 0}">${live ? `<button class="swipe-del" type="button" data-swipe-del="${e.id}" tabindex="-1">${icon('trash')}<span>Löschen</span></button>` : ''}<button class="row" data-entry="${e.id}"><span class="ic">${ic}</span><span class="body"><span class="t">${title}<small>${subline}</small></span><time>${fmtTime(e.ts)}</time></span></button></div>`;
 }
 function feed(entries) {
   let out = '', open = '';
@@ -200,13 +216,14 @@ function home() {
       <div class="circles">${rest.map(([t, v]) => `<button class="circ" data-new="${t}"><span>${icon(v.icon)}</span>${v.label}</button>`).join('')}</div>
     </section>
     <h2 class="title2">Zuletzt</h2>
-    <section class="feed">${last.length ? feed(last) : '<div class="nothing">Noch keine Einträge. Tippe oben auf „Gießen“ oder eine andere Aktion.</div>'}</section>`;
+    <section class="feed">${last.length ? feed(last) : '<div class="nothing">Noch keine Einträge. Tippe oben auf „Gießen“ oder eine andere Aktion.</div>'}</section>
+    <button class="fab" data-new="${first[0]}" aria-label="${first[1].label}" tabindex="-1">${icon(first[1].icon)}</button>`;
 }
 
 function history() {
   const runs = [...S.runs].sort((a, b) => a.startedAt < b.startedAt ? 1 : -1);
   const runSel = runs.length > 1 ? `<select data-run="1">${runs.map(r => `<option value="${r.id}" ${r.id === ui.runId ? 'selected' : ''}>${r.endedAt ? `Durchgang ${fmtDay(r.startedAt)} bis ${fmtDay(r.endedAt)}` : 'Aktueller Durchgang'}</option>`).join('')}</select>` : '';
-  const plants = runPlants();
+  const plants = runPlants().filter(p => p.active || S.entries.some(e => e.runId === ui.runId && e.plantIds.includes(p.id)));
   const chips = `<div class="chips">
     ${plants.length > 1 ? plants.map(p => `<button class="chip ${ui.filterPlant === p.id ? 'on' : ''}" data-fplant="${p.id}" style="--pc:${plantColor(p)}"><span class="dot"></span>${esc(p.name)}</button>`).join('') : ''}
     ${Object.entries(TYPES).map(([t, v]) => `<button class="chip ${ui.filterType === t ? 'on' : ''}" data-ftype="${t}">${v.label}</button>`).join('')}</div>`;
@@ -288,7 +305,9 @@ async function hydratePhotos() {
       if (!blob) continue;
       photoUrls.set(id, URL.createObjectURL(blob));
     }
+    img.onload = () => img.classList.add('ok');
     img.src = photoUrls.get(id);
+    if (img.complete) img.classList.add('ok');
   }
 }
 
@@ -381,7 +400,7 @@ async function submitSheet(form) {
   } else if (type === 'milestone') {
     const kind = f.get('kind');
     const dupes = runEntries().filter(e => e.type === 'milestone' && e.data.kind === kind && e.id !== entry?.id && e.plantIds.some(id => plantIds.includes(id)));
-    if (dupes.length && !confirm(`„${KINDS[kind]}“ ist schon eingetragen. Datum überschreiben?`)) return;
+    if (dupes.length && !(await askSheet({ title: `„${KINDS[kind]}“ ist schon eingetragen`, message: 'Der bisherige Eintrag wird durch dieses Datum ersetzt.', actions: [{ label: 'Datum ersetzen', value: true, bold: true }] }))) return;
     for (const dupe of dupes) {
       dupe.plantIds = dupe.plantIds.filter(id => !plantIds.includes(id));
       if (!dupe.plantIds.length) S.entries = S.entries.filter(e => e !== dupe);
@@ -400,30 +419,61 @@ async function submitSheet(form) {
   const note = String(f.get('note') ?? '').trim() || null;
   const ts = String(f.get('ts')).slice(0, 16);
   if (entry) Object.assign(entry, { ts, plantIds, data, note });
-  else S.entries.push({ id: uid(), runId: S.currentRunId, ts, plantIds, type, data, note });
+  else { const id = uid(); S.entries.push({ id, runId: S.currentRunId, ts, plantIds, type, data, note }); ui.flash = id; }
   await save();
-  haptic();
+  haptic('success');
   closeSheet();
   render();
   toast(entry ? 'Gespeichert' : `${TYPES[type].label} hinzugefügt`);
 }
 
-async function deleteEntry(entry) {
-  if (!confirm('Eintrag wirklich löschen?')) return;
-  S.entries = S.entries.filter(e => e !== entry);
-  if (entry.type === 'photo') await dbDel('photos', entry.data.photoId);
-  await save(); closeSheet(); render(); toast('Gelöscht');
+// Löschen ohne Nachfrage, dafür mit „Rückgängig“. Ein Foto wird erst entfernt, wenn die Frist abgelaufen ist.
+async function deleteEntry(entry, wrap = null) {
+  const idx = S.entries.indexOf(entry);
+  if (idx < 0) return;
+  haptic('warning');
+  if (ui.sheet) closeSheet();
+  await collapse(wrap ?? document.querySelector(`.swipe[data-id="${entry.id}"]`));
+  S.entries.splice(idx, 1);
+  await save(); render();
+  const undo = await toast(`${entryTitle(entry)[0].replace(/<[^>]+>/g, '')} gelöscht`, { action: 'Rückgängig', duration: 5000 });
+  if (undo) {
+    S.entries.splice(Math.min(idx, S.entries.length), 0, entry);
+    ui.flash = entry.id;
+    await save(); render();
+  } else if (entry.type === 'photo' && !S.entries.some(e => e.data?.photoId === entry.data.photoId)) {
+    await dbDel('photos', entry.data.photoId);
+  }
+}
+
+// Lange drücken auf einen Eintrag
+async function entryMenu(id) {
+  const entry = S.entries.find(e => e.id === id);
+  if (!entry) return;
+  const live = entry.runId === S.currentRunId;
+  const canCopy = live && !['photo', 'milestone'].includes(entry.type);
+  const actions = live ? [{ label: 'Bearbeiten', value: 'edit' }, ...(canCopy ? [{ label: 'Mit heutigem Datum wiederholen', value: 'copy' }] : []), { label: 'Löschen', value: 'delete', role: 'destructive' }]
+    : [{ label: 'Ansehen', value: 'edit' }];
+  const [title, sub] = entryTitle(entry);
+  const pick = await askSheet({ title: title.replace(/<[^>]+>/g, ''), message: `${fmtDay(entry.ts)}, ${fmtTime(entry.ts)}${sub ? ` · ${sub.replace(/<[^>]+>/g, '')}` : ''}`, actions });
+  if (pick === 'edit') { if (!live) return toast('Archivierte Durchgänge sind nur lesbar'); openSheet(entry.type, entry); }
+  else if (pick === 'copy') {
+    const copy = { ...structuredClone(entry), id: uid(), ts: localIso() };
+    S.entries.push(copy); ui.flash = copy.id;
+    await save(); haptic('success'); render(); toast(`${TYPES[entry.type].label} wiederholt`);
+  }
+  else if (pick === 'delete') deleteEntry(entry);
 }
 
 // ---------- Mehr: Durchgang, Export, Import ----------
 async function finishRun() {
-  if (!confirm('Durchgang abschließen? Alle Einträge werden archiviert und ein neuer Durchgang beginnt.')) return;
+  if (!(await askSheet({ title: 'Durchgang abschließen?', message: 'Alle Einträge werden archiviert und ein neuer Durchgang mit denselben Pflanzen beginnt. Alte Durchgänge bleiben im Verlauf lesbar.', actions: [{ label: 'Durchgang abschließen', value: true, bold: true }] }))) return;
   const old = runPlants(S.currentRunId);
   const entries = runEntries(S.currentRunId);
   S.runs.find(r => r.id === S.currentRunId).endedAt = localIso();
   const { run, plants } = newRun(old.map(p => p.name), old.map(p => currentEnv(p, entries)), old[1]?.active ?? false);
   S.runs.push(run); S.plants.push(...plants); S.currentRunId = run.id; ui.runId = run.id;
-  await save(); render(); toast('Neuer Durchgang gestartet');
+  await save(); haptic('success'); render(); toast('Neuer Durchgang gestartet');
 }
 
 const blobToDataUrl = (blob) => new Promise(res => { const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(blob); });
@@ -441,39 +491,19 @@ async function exportBackup() {
 }
 async function importBackup(file) {
   let data;
-  try { data = JSON.parse(await file.text()); } catch { alert('Die Datei ist keine gültige Sicherung.'); return; }
-  if (data?.app !== 'growlog' || !Array.isArray(data.state?.entries) || !Array.isArray(data.state?.plants)) { alert('Die Datei ist keine gültige Growlog-Sicherung.'); return; }
-  if (!confirm(`Sicherung vom ${fmtDay(data.exportedAt)} importieren? Alle aktuellen Daten werden ersetzt.`)) return;
+  const bad = () => { haptic('warning'); return alertSheet('Keine Growlog-Sicherung', 'Wähle die JSON-Datei, die du unter „Sicherung exportieren“ gespeichert hast.'); };
+  try { data = JSON.parse(await file.text()); } catch { return bad(); }
+  if (data?.app !== 'growlog' || !Array.isArray(data.state?.entries) || !Array.isArray(data.state?.plants)) return bad();
+  if (!(await askSheet({ title: `Sicherung vom ${fmtDay(data.exportedAt)} importieren?`, message: 'Alle Daten, die jetzt in der App sind, werden durch die Sicherung ersetzt.', actions: [{ label: 'Importieren und ersetzen', value: true, role: 'destructive' }] }))) return;
   await dbClear('photos');
   for (const [id, url] of Object.entries(data.photos ?? {})) await dbPut('photos', id, await (await fetch(url)).blob());
   S = data.state; await save(); location.reload();
 }
 
-// Haptik: iOS (ab 18) gibt beim Umschalten eines <input switch> einen kurzen Taptic-Impuls.
-// Andere Geräte nutzen navigator.vibrate, wo vorhanden. Ohne Unterstützung passiert einfach nichts.
-const hapticEl = (() => {
-  const l = Object.assign(document.createElement('label'), { className: 'haptic', ariaHidden: 'true' });
-  l.innerHTML = '<input type="checkbox" switch tabindex="-1">';
-  document.body.append(l);
-  return l;
-})();
-function haptic() {
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  if (navigator.vibrate) navigator.vibrate(8); else hapticEl.click();
-}
-// iOS zeigt :active nur, wenn es einen Touch-Listener gibt
-document.addEventListener('touchstart', () => {}, { passive: true });
-
-function toast(msg) {
-  document.querySelector('.toast')?.remove();
-  const t = Object.assign(document.createElement('div'), { className: 'toast', textContent: msg });
-  document.body.append(t); setTimeout(() => t.remove(), 2500);
-}
-
 // ---------- Ereignisse (eine Delegation für alles) ----------
 document.addEventListener('click', async (ev) => {
-  if (ev.target.closest('.haptic')) return;
-  const t = ev.target.closest('[data-tab],[data-new],[data-entry],[data-close],[data-delete],[data-step],[data-fplant],[data-ftype],[data-week],[data-finish],[data-export],.scrim,.lightbox,img[data-photo]');
+  if (isHapticTarget(ev.target)) return;
+  const t = ev.target.closest('[data-tab],[data-new],[data-entry],[data-close],[data-delete],[data-swipe-del],[data-step],[data-fplant],[data-ftype],[data-week],[data-finish],[data-export],.scrim,.lightbox,img[data-photo]');
   if (!t) return;
   const d = t.dataset;
   if (d.tab || d.new || d.step || d.fplant || d.ftype) haptic();
@@ -482,10 +512,12 @@ document.addEventListener('click', async (ev) => {
   else if (d.entry) { if (!isCurrent()) return toast('Archivierte Durchgänge sind nur lesbar'); const e = S.entries.find(e => e.id === d.entry); openSheet(e.type, e); }
   else if (t.matches('[data-close],.scrim')) closeSheet();
   else if (d.delete != null) deleteEntry(ui.sheet.entry);
+  else if (d.swipeDel) { const e = S.entries.find(e => e.id === d.swipeDel); if (e) deleteEntry(e, t.closest('.swipe')); }
   else if (d.step) {
     const inp = $('#form')[d.for];
+    const before = (+$('#form').top.value || 0) + (+$('#form').bottom.value || 0);
     inp.value = Math.max(0, Math.round((parseFloat(inp.value || 0) + parseFloat(d.step)) * 10) / 10).toFixed(1);
-    $('#total').textContent = fmtL((+$('#form').top.value || 0) + (+$('#form').bottom.value || 0));
+    countTo($('#total'), (+$('#form').top.value || 0) + (+$('#form').bottom.value || 0), { from: before, dur: 220, fmt: fmtL });
   }
   else if (d.fplant) { ui.filterPlant = ui.filterPlant === d.fplant ? null : d.fplant; render(); }
   else if (d.ftype) { ui.filterType = ui.filterType === d.ftype ? null : d.ftype; render(); }
@@ -532,6 +564,11 @@ window.addEventListener('scroll', onScroll, { passive: true });
   if (!(await dbGet('state', 'main'))) await save();
   ui.runId = S.currentRunId;
   render();
+  rowGestures({ onDelete: (id, wrap) => { const e = S.entries.find(e => e.id === id); if (e) deleteEntry(e, wrap); }, onLongPress: entryMenu });
+  sheetDrag($('#sheet'), { onClose: closeSheet, scrim: $('#scrim') });
+  // Fotos ohne Eintrag (z. B. App geschlossen, bevor „Rückgängig“ abgelaufen war) aufräumen
+  const used = new Set(S.entries.filter(e => e.type === 'photo').map(e => e.data.photoId));
+  for (const id of await dbKeys('photos')) if (!used.has(id)) await dbDel('photos', id);
   if ('serviceWorker' in navigator) {
     // Neue Version: sobald der neue Service Worker übernimmt, einmal neu laden.
     const hadController = !!navigator.serviceWorker.controller;

@@ -1,5 +1,5 @@
-const CACHE = 'growlog-v6';
-const SHELL = ['./', './index.html', './style.css', './app.js', './logic.js', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png'];
+const CACHE = 'growlog-v7';
+const SHELL = ['./', './index.html', './style.css', './app.js', './logic.js', './fx.js', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png'];
 
 // Beim Installieren am HTTP-Cache vorbei laden, sonst landet eine alte Version im neuen Cache.
 self.addEventListener('install', e => {
