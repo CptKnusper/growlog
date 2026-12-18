@@ -1,58 +1,82 @@
-// Strichzeichnungen für die Fragen im Pflanzencheck.
-// Linien in currentColor (Akzent), Flächen leicht getönt, Wasser blau. Kein Text, rein dekorativ.
-const svg = (body, cls = '') => `<svg class="ck-art-svg ${cls}" viewBox="0 0 200 160" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
+// Bilder für die Fragen im Pflanzencheck: flach und farbig, ohne Umrisse.
+// Farben kommen über Klassen aus style.css, damit Hell- und Dunkelmodus passen. Rein dekorativ.
+const svg = (body) => `<svg class="ck-art-svg" viewBox="0 0 200 160" aria-hidden="true">${body}</svg>`;
+const ground = `<ellipse class="sh" cx="100" cy="142" rx="72" ry="7"/>`;
 
-// Topf mit Pflanze, wiederverwendet
-const pot = (x, y, s = 1) => `<g transform="translate(${x} ${y}) scale(${s})">
-  <path class="f" d="M-26 0 H26 L20 38 H-20 Z"/><path d="M-30 0 H30"/>
-  <path d="M0 0 V-34"/>
-  <path class="f" d="M0 -14 C-6 -24 -20 -26 -28 -22 C-22 -14 -10 -10 0 -14 Z"/>
-  <path class="f" d="M0 -22 C6 -32 20 -34 28 -30 C22 -22 10 -18 0 -22 Z"/>
-  <path class="f" d="M0 -34 C-4 -42 -2 -50 0 -54 C2 -50 4 -42 0 -34 Z"/>
-</g>`;
+// Topf mit Pflanze: x/y = Mitte Topfrand, s = Größe, n = Anzahl Blattpaare
+const plant = (x, y, s = 1, n = 2) => {
+  const pairs = [[-16, 1], [-30, .85], [-42, .65]].slice(0, n);
+  const top = pairs.at(-1)[0] - 10;
+  return `<g transform="translate(${x} ${y}) scale(${s})">
+    <path class="g3" d="M-2 0 V${top} H2 V0 Z"/>
+    ${pairs.map(([py, k]) => `<path class="g" d="M0 ${py} C${-8 * k} ${py - 12 * k} ${-26 * k} ${py - 12 * k} ${-32 * k} ${py - 6 * k} C${-24 * k} ${py + 4 * k} ${-10 * k} ${py + 4 * k} 0 ${py} Z"/><path class="g2" d="M0 ${py} C${8 * k} ${py - 12 * k} ${26 * k} ${py - 12 * k} ${32 * k} ${py - 6 * k} C${24 * k} ${py + 4 * k} ${10 * k} ${py + 4 * k} 0 ${py} Z"/>`).join('')}
+    <path class="pot" d="M-24 6 H24 L19 40 Q18.5 44 14.5 44 H-14.5 Q-18.5 44 -19 40 Z"/>
+    <rect class="pot2" x="-28" y="-2" width="56" height="10" rx="3"/>
+  </g>`;
+};
 
 export const ART = {
-  plants: svg(`${pot(68, 92, .95)}${pot(134, 92, .95)}<path class="soft" d="M30 140 H170"/>`),
+  plants: svg(`${ground}${plant(66, 94, .95, 2)}${plant(136, 94, .95, 3)}`),
 
-  phase: svg(`<path class="soft" d="M24 140 H176"/>
-    <g transform="translate(58 104) scale(.62)"><path class="f" d="M-26 0 H26 L20 38 H-20 Z"/><path d="M-30 0 H30"/><path d="M0 0 V-14"/><path class="f" d="M0 -10 C-6 -18 -16 -18 -20 -14 C-14 -8 -6 -8 0 -10 Z"/><path class="f" d="M0 -10 C6 -18 16 -18 20 -14 C14 -8 6 -8 0 -10 Z"/></g>
-    <path class="soft dash" d="M86 96 H110"/><path class="soft" d="M104 90 L110 96 L104 102"/>
-    ${pot(146, 104, .95)}`),
+  phase: svg(`${ground}${plant(56, 108, .7, 1)}
+    <path class="mut" d="M86 100 h18 v-7 l14 11 l-14 11 v-7 h-18 Z"/>
+    ${plant(150, 94, .95, 3)}`),
 
-  water: svg(`<g class="ck-can">
-      <path class="f" d="M78 62 H138 L132 120 H84 Z"/>
-      <path d="M138 70 C160 70 162 108 136 108"/>
-      <path d="M80 78 L40 52"/><path class="f" d="M34 44 L48 58 L40 62 L28 50 Z"/>
-      <path d="M92 62 C92 48 124 48 124 62"/>
+  // Gießkanne: runder Körper, Ausguss von unten vorne schräg nach oben, Brause, Bügelgriff oben
+  water: svg(`${ground}
+    <g class="ck-can" transform="rotate(-10 112 100)">
+      <path class="g2" d="M100 70 C100 40 150 40 150 70 L141 70 C141 52 109 52 109 70 Z"/>
+      <path class="g3" d="M92 116 L44 66 L51 60 L100 104 Z"/>
+      <path class="g2" d="M35 50 L58 56 Q60 57 59 59 L50 72 Q49 74 47 73 L33 56 Q32 52 35 50 Z"/>
+      <ellipse class="g4" cx="45" cy="62" rx="5" ry="11" transform="rotate(40 45 62)"/>
+      <path class="g" d="M88 74 Q88 66 96 66 H148 Q156 66 156 74 V128 Q156 138 146 138 H98 Q88 138 88 128 Z"/>
+      <path class="g2" d="M88 74 Q88 66 96 66 H148 Q156 66 156 74 V80 H88 Z"/>
+      <rect class="hl" x="96" y="88" width="7" height="38" rx="3.5"/>
     </g>
-    <g class="w ck-drops"><path d="M30 72 v8"/><path d="M40 80 v10"/><path d="M22 84 v8"/><path d="M34 98 v8"/></g>
-    <path class="w soft" d="M10 140 C30 134 50 134 70 140"/>`),
+    <g class="b ck-drops"><path d="M30 82 q-4 8 0 10 q4 -2 0 -10z"/><path d="M42 90 q-4 8 0 10 q4 -2 0 -10z"/><path d="M22 96 q-4 8 0 10 q4 -2 0 -10z"/><path d="M36 108 q-4 8 0 10 q4 -2 0 -10z"/></g>`),
 
-  feed: svg(`<path class="f" d="M50 58 H82 V128 Q82 134 76 134 H56 Q50 134 50 128 Z"/>
-    <path d="M58 58 V44 H74 V58"/><path class="f" d="M56 36 H76 V44 H56 Z"/>
-    <path class="soft" d="M50 84 H82 M50 108 H82"/>
-    <path class="w f" d="M112 50 C112 50 104 60 104 66 A8 8 0 0 0 120 66 C120 60 112 50 112 50 Z"/>
-    <path d="M100 86 H154 L148 134 H106 Z"/><path class="w f" d="M103 104 H151 L148 134 H106 Z"/>
-    <path class="soft" d="M150 94 H142 M151 104 H143 M149 114 H141"/>`),
+  feed: svg(`${ground}
+    <path class="o" d="M48 60 Q48 52 56 52 H78 Q86 52 86 60 V130 Q86 136 80 136 H54 Q48 136 48 130 Z"/>
+    <rect class="o2" x="58" y="36" width="18" height="18" rx="3"/>
+    <rect class="paper" x="52" y="80" width="30" height="30" rx="4"/><path class="g" d="M60 100 c4 -12 14 -13 14 -13 c0 10 -6 15 -14 13z"/>
+    <path class="o" d="M112 46 C112 46 103 58 103 64 A9 9 0 0 0 121 64 C121 58 112 46 112 46 Z"/>
+    <path class="glass" d="M100 86 H156 L150 132 Q149 136 145 136 H111 Q107 136 106 132 Z"/>
+    <path class="b" d="M103 102 H153 L150 132 Q149 136 145 136 H111 Q107 136 106 132 Z"/>
+    <path class="b2" d="M103 102 H153 L152 110 H104 Z"/>`),
 
-  measure: svg(`<g transform="rotate(-14 70 80)"><path class="f" d="M58 24 H86 V112 H58 Z"/><path d="M64 112 V130 Q72 138 80 130 V112"/>
-      <path class="d" d="M63 34 H81 V54 H63 Z"/><path d="M66 70 H78 M66 80 H78"/></g>
-    <path d="M110 70 H162 L156 136 H116 Z"/><path class="w f" d="M112 96 H160 L156 136 H116 Z"/>
-    <path class="w soft" d="M124 112 a2 2 0 1 0 .1 0 M142 122 a2 2 0 1 0 .1 0"/>`),
+  measure: svg(`${ground}
+    <path class="glass" d="M104 70 H164 L157 132 Q156 136 152 136 H116 Q112 136 111 132 Z"/>
+    <path class="b" d="M107 94 H161 L157 132 Q156 136 152 136 H116 Q112 136 111 132 Z"/>
+    <path class="b2" d="M107 94 H161 L160 102 H108 Z"/>
+    <g transform="rotate(-16 92 80)">
+      <rect class="dark" x="74" y="22" width="34" height="96" rx="10"/>
+      <rect class="g" x="80" y="32" width="22" height="16" rx="3"/>
+      <rect class="mut" x="85" y="58" width="12" height="12" rx="6"/>
+      <path class="mut" d="M84 118 H98 V134 Q98 140 91 140 Q84 140 84 134 Z"/>
+    </g>`),
 
-  climate: svg(`<path class="f" d="M62 30 A12 12 0 0 1 86 30 V96 A20 20 0 1 1 62 96 Z"/>
-    <path class="o" d="M74 52 V108"/><circle class="o fo" cx="74" cy="114" r="9"/>
-    <path class="soft" d="M90 44 H98 M90 60 H98 M90 76 H98"/>
-    <path class="w f" d="M140 46 C140 46 116 76 116 94 A24 24 0 0 0 164 94 C164 76 140 46 140 46 Z"/>
-    <path class="w" d="M130 104 L150 84"/><circle class="w" cx="131" cy="88" r="3"/><circle class="w" cx="149" cy="102" r="3"/>`),
+  climate: svg(`${ground}
+    <path class="tube" d="M60 30 A14 14 0 0 1 88 30 V94 A22 22 0 1 1 60 94 Z"/>
+    <rect class="r" x="69" y="50" width="10" height="60" rx="5"/><circle class="r" cx="74" cy="112" r="13"/>
+    <path class="tick" d="M92 44 H100 M92 58 H100 M92 72 H100"/>
+    <path class="b" d="M142 40 C142 40 114 74 114 94 A28 28 0 0 0 170 94 C170 74 142 40 142 40 Z"/>
+    <path class="b2s" d="M126 96 A16 16 0 0 0 138 114"/>
+    <path class="ws" d="M134 102 L152 84"/><circle class="w" cx="135" cy="86" r="4"/><circle class="w" cx="151" cy="100" r="4"/>`),
 
-  light: svg(`<path class="f" d="M40 26 H160 V40 H40 Z"/><path d="M70 18 V26 M130 18 V26"/>
-    <g class="y ck-rays"><path d="M58 50 L48 74"/><path d="M84 50 L80 78"/><path d="M116 50 L120 78"/><path d="M142 50 L152 74"/></g>
-    <g transform="translate(100 112) scale(.7)"><path class="f" d="M-26 0 H26 L20 38 H-20 Z"/><path d="M-30 0 H30"/><path d="M0 0 V-30"/><path class="f" d="M0 -14 C-6 -24 -20 -26 -28 -22 C-22 -14 -10 -10 0 -14 Z"/><path class="f" d="M0 -22 C6 -32 20 -34 28 -30 C22 -22 10 -18 0 -22 Z"/></g>`),
+  light: svg(`${ground}
+    <g class="ck-rays"><path class="beam" d="M52 38 H148 L176 140 H24 Z"/><path class="beam" d="M70 38 H130 L150 140 H50 Z"/></g>
+    <path class="tick" d="M70 12 V24 M130 12 V24"/>
+    <rect class="dark" x="40" y="24" width="120" height="16" rx="5"/><rect class="y" x="48" y="36" width="104" height="5" rx="2.5"/>
+    ${plant(100, 100, .8, 2)}`),
 
-  note: svg(`<path class="f" d="M54 30 H128 V134 H54 Z"/><path class="soft" d="M66 54 H116 M66 72 H116 M66 90 H104"/>
-    <g transform="rotate(35 140 90)"><path class="f" d="M132 40 H148 V118 H132 Z"/><path d="M132 118 L140 134 L148 118"/><path d="M132 52 H148"/></g>`),
+  note: svg(`${ground}
+    <rect class="paper" x="52" y="28" width="78" height="108" rx="8"/>
+    <rect class="o" x="52" y="28" width="78" height="14" rx="7"/><rect class="o" x="52" y="34" width="78" height="8"/>
+    <path class="line" d="M64 60 H118 M64 76 H118 M64 92 H118 M64 108 H100"/>
+    <g transform="rotate(30 148 86)"><rect class="y" x="140" y="34" width="16" height="78" rx="2"/><rect class="pink" x="140" y="28" width="16" height="10" rx="3"/><path class="wood" d="M140 112 H156 L148 128 Z"/><path class="dark" d="M145 122 H151 L148 128 Z"/></g>`),
 
-  photo: svg(`<path class="f" d="M40 56 H74 L82 44 H118 L126 56 H160 Q166 56 166 62 V126 Q166 132 160 132 H40 Q34 132 34 126 V62 Q34 56 40 56 Z"/>
-    <circle cx="100" cy="94" r="24"/><circle class="f" cx="100" cy="94" r="12"/><path d="M146 70 H152"/>`),
+  photo: svg(`${ground}
+    <path class="dark" d="M40 56 H70 L80 42 H120 L130 56 H160 Q168 56 168 64 V124 Q168 132 160 132 H40 Q32 132 32 124 V64 Q32 56 40 56 Z"/>
+    <circle class="mut" cx="100" cy="94" r="28"/><circle class="b" cx="100" cy="94" r="20"/><circle class="b2" cx="93" cy="87" r="6"/>
+    <rect class="y" x="142" y="66" width="12" height="7" rx="3"/>`),
 };

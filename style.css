@@ -356,15 +356,23 @@ body.ck-open .navbar, body.ck-open .tabs { visibility: hidden; }
 .ck-art-svg { width: min(72%, 260px); height: auto; max-height: 100%; overflow: visible; }
 .ck-art.small { flex: none; min-height: 0; margin-bottom: 4px; }
 .ck-art.small .ck-art-svg { width: min(50%, 170px); }
-.ck-art-svg .f { fill: color-mix(in srgb, currentColor 16%, transparent); }
-.ck-art-svg .soft { opacity: .45; }
-.ck-art-svg .dash { stroke-dasharray: 4 6; }
-.ck-art-svg .w { color: var(--blue); stroke: var(--blue); }
-.ck-art-svg .w.f { fill: color-mix(in srgb, var(--blue) 22%, transparent); }
-.ck-art-svg .o { stroke: var(--orange); }
-.ck-art-svg .fo { fill: var(--orange); }
-.ck-art-svg .y { stroke: var(--orange); opacity: .8; }
-.ck-art-svg .d { fill: color-mix(in srgb, currentColor 35%, transparent); }
+.ck-art-svg .sh { fill: var(--label); opacity: .06; }
+.ck-art-svg .g { fill: var(--green); } .ck-art-svg .g2 { fill: color-mix(in srgb, var(--green) 82%, #000); }
+.ck-art-svg .g3 { fill: color-mix(in srgb, var(--green) 62%, #000); } .ck-art-svg .g4 { fill: color-mix(in srgb, var(--green) 45%, #000); }
+.ck-art-svg .hl { fill: #fff; opacity: .35; }
+.ck-art-svg .b { fill: var(--blue); } .ck-art-svg .b2 { fill: color-mix(in srgb, var(--blue) 65%, #fff); }
+.ck-art-svg .b2s { fill: none; stroke: color-mix(in srgb, var(--blue) 55%, #fff); stroke-width: 5; stroke-linecap: round; }
+.ck-art-svg .w { fill: #fff; } .ck-art-svg .ws { stroke: #fff; stroke-width: 4; stroke-linecap: round; }
+.ck-art-svg .o { fill: var(--orange); } .ck-art-svg .o2 { fill: color-mix(in srgb, var(--orange) 60%, #000); }
+.ck-art-svg .r { fill: var(--red); } .ck-art-svg .y { fill: #ffd60a; } .ck-art-svg .pink { fill: #ff8fa3; } .ck-art-svg .wood { fill: #f2c48d; }
+.ck-art-svg .pot { fill: #c9743f; } .ck-art-svg .pot2 { fill: #a95a29; }
+.ck-art-svg .dark { fill: #3a3a3c; } .ck-art-svg .mut { fill: color-mix(in srgb, var(--label) 22%, transparent); }
+.ck-art-svg .tick { stroke: var(--ter); stroke-width: 3; stroke-linecap: round; fill: none; }
+.ck-art-svg .paper { fill: #fff; } .ck-art-svg .tube { fill: #fff; stroke: color-mix(in srgb, var(--label) 12%, transparent); stroke-width: 2; }
+.ck-art-svg .glass { fill: color-mix(in srgb, var(--label) 9%, transparent); }
+.ck-art-svg .line { stroke: #c7c7cc; stroke-width: 3; stroke-linecap: round; fill: none; }
+.ck-art-svg .beam { fill: #ffd60a; opacity: .16; }
+@media (prefers-color-scheme: dark) { .ck-art-svg .paper, .ck-art-svg .tube { fill: #f2f2f7; stroke: none; } .ck-art-svg .dark { fill: #48484a; } .ck-art-svg .glass { fill: rgba(255, 255, 255, .16); } }
 .ck-art-svg { animation: artIn .5s cubic-bezier(.34, 1.56, .64, 1) both .08s; }
 @keyframes artIn { from { opacity: 0; transform: scale(.88); } }
 /* Kleine Bewegung: Tropfen fallen aus der Kanne, Licht flimmert leicht */
@@ -374,7 +382,7 @@ body.ck-open .navbar, body.ck-open .tabs { visibility: hidden; }
 .ck-rays { animation: rays 2.4s ease-in-out infinite; }
 @keyframes rays { 50% { opacity: .35; } }
 .ck-photo .ck-art { min-height: 0; display: block; }
-.ck-photo .ck-art-svg { width: 140px; margin: 0 auto 8px; display: block; }
+.ck-photo .ck-art-svg { width: 150px; margin: 0 auto 8px; display: block; }
 .ck-body.from-right { animation: ckIn .35s cubic-bezier(.32, .72, 0, 1); }
 .ck-body.from-left { animation: ckBack .35s cubic-bezier(.32, .72, 0, 1); }
 @keyframes ckIn { from { opacity: 0; transform: translateX(32px); } }
