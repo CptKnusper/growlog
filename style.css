@@ -371,6 +371,8 @@ body.ck-open .navbar, body.ck-open .tabs { visibility: hidden; }
 .ck-art-svg .paper { fill: #fff; } .ck-art-svg .tube { fill: #fff; stroke: color-mix(in srgb, var(--label) 12%, transparent); stroke-width: 2; }
 .ck-art-svg .glass { fill: color-mix(in srgb, var(--label) 9%, transparent); }
 .ck-art-svg .line { stroke: #c7c7cc; stroke-width: 3; stroke-linecap: round; fill: none; }
+.ck-art-svg .lens-ring { fill: none; stroke: #3a3a3c; stroke-width: 7; }
+@media (prefers-color-scheme: dark) { .ck-art-svg .lens-ring { stroke: #636366; } }
 .ck-art-svg .beam { fill: #ffd60a; opacity: .16; }
 @media (prefers-color-scheme: dark) { .ck-art-svg .paper, .ck-art-svg .tube { fill: #f2f2f7; stroke: none; } .ck-art-svg .dark { fill: #48484a; } .ck-art-svg .glass { fill: rgba(255, 255, 255, .16); } }
 .ck-art-svg { animation: artIn .5s cubic-bezier(.34, 1.56, .64, 1) both .08s; }

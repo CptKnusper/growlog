@@ -1,15 +1,17 @@
 // Pflanzencheck: führt Frage für Frage durch alles, was die App erfasst, und speichert am Ende in einem Rutsch.
 import { haptic, toast, askSheet, wheel } from './fx.js';
-import { ART } from './art.js';
+import { ART, LEAF } from './art.js';
+import { SYMPTOMS, diagnose } from './diag.js';
 
 const NEXT_PHASE = { none: 'seed', seed: 'germ', germ: 'veg', veg: 'flower', flower: 'harvest', harvest: null };
 // Fortschrittsbalken: Hauptabschnitte
-const GROUPS = ['Phase', 'Gießen', 'Klima', 'Licht', 'Setup', 'Foto', 'Notiz', 'Fertig'];
+const GROUPS = ['Phase', 'Gießen', 'Klima', 'Licht', 'Gesundheit', 'Setup', 'Foto', 'Notiz', 'Fertig'];
 const STEPS = {
   plants: 0, phase: 0, water: 1, amount: 1, feed: 1, feedform: 1, measure: 1, measureform: 1,
-  climate: 2, climateform: 2, light: 3, lightform: 3, env: 4, photo: 5, note: 6, summary: 7,
+  climate: 2, climateform: 2, light: 3, lightform: 3, health: 4, healthpick: 4, env: 5, photo: 6, note: 7, summary: 8,
 };
-const NOTE_CHIPS = ['Alles gut', 'Neue Triebe', 'Gelbe Blätter', 'Hängende Blätter', 'Braune Spitzen', 'Schädlinge'];
+// Schadbilder haben einen eigenen Schritt, hier nur Beobachtungen zum Wachstum
+const NOTE_CHIPS = ['Neue Triebe', 'Gut gewachsen', 'Erste Blütenansätze', 'Getoppt', 'Umgetopft', 'Blätter entfernt'];
 
 export function createCheck(A) {
   let st = null; // Zustand des laufenden Checks
@@ -37,6 +39,7 @@ export function createCheck(A) {
     if (st.watered) s.push('amount', 'feed', ...(st.feedOn ? ['feedform'] : []), 'measure', ...(st.measureOn ? ['measureform'] : []));
     s.push('climate', ...(st.climateOn ? ['climateform'] : []));
     s.push('light', ...(st.lightOn ? ['lightform'] : []));
+    s.push('health', ...(st.healthOn ? ['healthpick'] : []));
     s.push('env', 'photo', 'note', 'summary');
     return s;
   }
@@ -53,7 +56,7 @@ export function createCheck(A) {
       feedOn: false, feed: { product: '', dose: A.lastDose() },
       measureOn: false, measure: { ph: A.lastMeasure('ph', 6.2), ec: A.lastMeasure('ec', 1.2) },
       climateOn: false, climate: lastClimate(entries),
-      lightOn: false, ppfd: A.lastPpfd(),
+      lightOn: false, ppfd: A.lastPpfd(), healthOn: false, symptoms: [],
       env: {}, milestone: null, photo: null, photoUrl: null, note: '', step: null, hist: [], back: false, toSummary: false,
     };
     if (!root) {
@@ -80,7 +83,7 @@ export function createCheck(A) {
     if (st?.photoUrl) URL.revokeObjectURL(st.photoUrl);
     st = null;
   }
-  const dirty = () => st && (st.watered || st.climateOn || st.lightOn || Object.keys(st.env).length || st.milestone || st.photo || st.note);
+  const dirty = () => st && (st.watered || st.climateOn || st.lightOn || st.symptoms.length || Object.keys(st.env).length || st.milestone || st.photo || st.note);
   async function cancel() {
     if (dirty() && !(await askSheet({ title: 'Check abbrechen?', message: 'Deine Angaben aus diesem Check werden verworfen.', actions: [{ label: 'Verwerfen', value: true, role: 'destructive' }], cancel: 'Weiter prüfen' }))) return;
     close();
@@ -116,7 +119,7 @@ export function createCheck(A) {
   }
   function next() {
     collect();
-    const n = st.toSummary && st.step !== 'summary' && !['water', 'feed', 'measure', 'climate', 'light'].includes(st.step) ? 'summary' : nextOf(st.step);
+    const n = st.toSummary && st.step !== 'summary' && !['water', 'feed', 'measure', 'climate', 'light', 'health'].includes(st.step) ? 'summary' : nextOf(st.step);
     if (n === 'summary') st.toSummary = false;
     go(n);
   }
@@ -130,6 +133,7 @@ export function createCheck(A) {
   const yesNo = (yes, no) => `<button type="button" class="btn" data-ck-ans="yes">${yes}</button><button type="button" class="btn secondary" data-ck-ans="no">${no}</button>`;
   const nextBtn = (label = 'Weiter') => `<button type="button" class="btn" data-ck="next">${label}</button>`;
   const skipBtn = (label = 'Überspringen') => `<button type="button" class="btn plain" data-ck="next">${label}</button>`;
+  const symFoot = () => st.symptoms.length ? nextBtn() : skipBtn('Doch nichts, weiter');
 
   // Werte des aktuellen Schritts übernehmen
   function collect() {
@@ -214,6 +218,17 @@ export function createCheck(A) {
       foot: nextBtn(),
       after: () => dliLive(st.ppfd, hoursNow()),
     }),
+    health: () => ({
+      q: 'Sieht die Pflanze gesund aus?',
+      ctx: 'Schau dir die Blätter oben und unten an, auch die Unterseiten.',
+      foot: `<button type="button" class="btn" data-ck-ans="yes">${A.icon('check')} Ja, alles gut</button><button type="button" class="btn secondary" data-ck-ans="no">${A.icon('stethoscope')} Nein, mir fällt etwas auf</button>`,
+    }),
+    healthpick: () => ({
+      q: 'Was fällt dir auf?',
+      ctx: 'Wähle alles, was passt. Die Ursachen siehst du am Ende in der Auswertung.',
+      body: `<div class="dx-grid">${SYMPTOMS.map(x => `<button type="button" class="dx-card ${st.symptoms.includes(x.id) ? 'on' : ''}" data-ck="sym" data-id="${x.id}" aria-pressed="${st.symptoms.includes(x.id)}"><span class="dx-tick" aria-hidden="true">${A.icon('check')}</span>${LEAF[x.id]}<b>${x.label}</b><small>${x.sub}</small></button>`).join('')}</div>`,
+      foot: symFoot(),
+    }),
     env: () => {
       const env = { ...envNow(), ...st.env };
       const rows = Object.entries(A.PARAMS).map(([k, p]) => {
@@ -244,7 +259,7 @@ export function createCheck(A) {
       foot: st.photo ? nextBtn() : skipBtn(),
     }),
     note: () => ({
-      q: 'Ist dir etwas aufgefallen?',
+      q: 'Möchtest du noch etwas notieren?',
       body: `<div class="chips ck-chips">${NOTE_CHIPS.map(c => `<button type="button" class="chip" data-ck="chip">${c}</button>`).join('')}</div>
         <div class="ck-card"><textarea name="note" rows="4" placeholder="Notiz (optional)">${A.esc(st.note)}</textarea></div>`,
       foot: st.note ? nextBtn() : skipBtn(),
@@ -253,7 +268,7 @@ export function createCheck(A) {
       const items = summaryItems();
       const ev = evaluate();
       const evHtml = (ev.length ? `<p class="ck-sub">Auswertung</p><div class="ck-eval">${ev.map(x => `<div class="ck-ev ${x.level}"><span class="ck-ev-ic">${A.icon(x.level === 'ok' ? 'check' : x.level === 'warn' ? 'alert' : 'info')}</span><div><b>${x.title}</b>${x.text ? `<p>${x.text}</p>` : ''}</div></div>`).join('')}</div>` : '')
-        + (noteProblems().length ? `<button type="button" class="btn tinted" data-ck="doctor">${A.icon('stethoscope')} Ursache genauer prüfen</button>` : '');
+        + (st.healthOn && st.symptoms.length ? `<button type="button" class="btn tinted" data-ck="doctor">${A.icon('stethoscope')} Alle Ursachen und Schritte ansehen</button>` : '');
       return {
         q: items.length ? 'Passt alles?' : 'Nichts zu speichern',
         ctx: items.length ? 'Unten siehst du, was gut läuft und was du verbessern kannst. Tippe auf eine Zeile, um sie zu ändern.' : 'Du hast in diesem Check nichts eingetragen.',
@@ -272,6 +287,7 @@ export function createCheck(A) {
     }
     if (st.climateOn) out.push({ step: 'climateform', icon: 'thermo', label: 'Klima', value: `${A.fmtNum(st.climate.temp)} °C, ${A.fmtNum(st.climate.rh)} %` });
     if (st.lightOn) out.push({ step: 'lightform', icon: 'zap', label: 'Licht', value: `PPFD ${A.fmtNum(st.ppfd)}` });
+    if (st.healthOn && st.symptoms.length) out.push({ step: 'healthpick', icon: 'stethoscope', label: 'Schadbild', value: A.esc(st.symptoms.length === 1 ? SYMPTOMS.find(x => x.id === st.symptoms[0]).label : `${st.symptoms.length} Auffälligkeiten`) });
     for (const [k, v] of Object.entries(st.env)) out.push({ step: 'env', icon: A.PARAMS[k].icon, label: A.PARAMS[k].label, value: `${A.fmtNum(v)} ${A.PARAMS[k].unit}` });
     if (st.milestone) out.push({ step: 'phase', icon: A.PHASES[st.milestone].icon, label: 'Phase', value: A.KINDS[st.milestone] });
     if (st.photo) out.push({ step: 'photo', icon: 'camera', label: 'Foto', value: '1 Foto' });
@@ -279,10 +295,21 @@ export function createCheck(A) {
     return out;
   }
 
-  // Auffälligkeiten aus der Notiz, die zur Diagnose passen
-  const NOTE_SYM = { 'gelbe blätter': null, 'hängende blätter': 'droop', 'braune spitzen': 'tips', 'schädlinge': null };
-  const noteProblems = () => Object.keys(NOTE_SYM).filter(k => st.note.toLowerCase().includes(k));
-  const noteSymptoms = () => noteProblems().map(k => NOTE_SYM[k]).filter(Boolean);
+  // Daten für die Diagnose: gespeicherte Werte, ergänzt um das, was in diesem Check eingetragen wurde
+  function checkContext() {
+    const c = {}, stg = stage();
+    c.stage = stg?.key ?? null;
+    c.flowerDay = stg?.phase === 'flower' ? stg.day : null;
+    if (st.climateOn) Object.assign(c, { temp: st.climate.temp, rh: st.climate.rh, vpd: A.vpd(st.climate.temp, st.climate.rh, A.leafOffset()), climAge: 0 });
+    if (st.watered && st.measureOn) Object.assign(c, { ph: st.measure.ph, ec: st.measure.ec, phAge: 0, ecAge: 0 });
+    if (st.lightOn) Object.assign(c, { dli: A.dli(st.ppfd, hoursNow()), lightAge: 0 });
+    if (st.watered) Object.assign(c, { daysSinceWater: 0, overdue: false });
+    if (st.watered && st.feedOn) Object.assign(c, { everFed: true, daysSinceFeed: 0 });
+    const env = { ...envNow(), ...st.env };
+    Object.assign(c, { lamp: env.lamp ?? null, lightPct: env.light ?? null, pot: env.pot ?? null });
+    return c;
+  }
+  const diagResult = () => diagnose(st.symptoms, { ...A.diagContext(plant0()), ...checkContext() });
 
   // ---------- Auswertung am Ende ----------
   // level: ok (passt), warn (verbessern), info (Hinweis)
@@ -326,17 +353,13 @@ export function createCheck(A) {
         out.push({ level: 'warn', title: `DLI ${A.fmtNum(d)} ist zu ${r === 'high' ? 'hoch' : 'niedrig'}`, text: `Ziel${where}: ${a.target[0]}–${a.target[1]} mol/m²/Tag. Bei ${A.fmtNum(h)} h Licht passt eine PPFD von ${a.ppfd[0]}–${a.ppfd[1]}: ${r === 'high' ? 'etwas herunterdimmen oder die Lampe höher hängen' : 'in kleinen Schritten hochdimmen oder die Lampe tiefer hängen'}.` });
       }
     }
-    // Auffälligkeiten aus der Notiz
-    const n = st.note.toLowerCase();
-    if (n.includes('gelbe blätter')) {
-      const badPh = st.watered && st.measureOn && A.phRating(st.measure.ph) !== 'ok';
-      out.push({ level: 'warn', title: 'Gelbe Blätter', text: badPh
-        ? `Der pH von ${A.fmtNum(st.measure.ph)} ist eine wahrscheinliche Ursache: Außerhalb von 6,0–7,0 kann die Pflanze Nährstoffe schlechter aufnehmen. Erst den pH korrigieren, dann ein paar Tage beobachten.`
-        : 'Häufige Ursachen: zu viel oder zu wenig Wasser, ein falscher pH oder Stickstoffmangel. Unten an der Pflanze ist das in der späten Blüte normal. Miss beim nächsten Gießen den pH.' });
+    // Schadbilder: wahrscheinlichste Ursachen nach den Messwerten
+    if (st.healthOn && st.symptoms.length) {
+      const top = diagResult().causes.filter(c => c.level !== 'unlikely').slice(0, 2);
+      const names = st.symptoms.map(id => SYMPTOMS.find(x => x.id === id).label).join(', ');
+      if (!top.length) out.push({ level: 'info', title: names, text: 'Deine Messwerte sprechen gegen die typischen Ursachen. Beobachte die Pflanze ein paar Tage und mach Fotos.' });
+      for (const c of top) out.push({ level: 'warn', title: `${c.level === 'likely' ? 'Wahrscheinlich' : 'Möglich'}: ${c.title}`, text: `${c.pro[0] ?? c.why} ${c.fix[0]}` });
     }
-    if (n.includes('hängende blätter')) out.push({ level: 'warn', title: 'Hängende Blätter', text: 'Fühl die Erde: Ist sie nass, wurde zu viel gegossen, dann länger warten. Ist sie trocken, gießen.' });
-    if (n.includes('braune spitzen')) out.push({ level: 'warn', title: 'Braune Spitzen', text: 'Oft zu viel Dünger. Die Dosis senken oder einmal nur mit Wasser gießen.' });
-    if (n.includes('schädlinge')) out.push({ level: 'warn', title: 'Schädlinge', text: 'Blattunterseiten mit einer Lupe ansehen, Gelbtafeln aufhängen, befallene Blätter entfernen. Bei Trauermücken die Erde oben antrocknen lassen.' });
     // Unterphase und was als Nächstes kommt
     if (stg?.next && stg.next.inDays <= 3 && (stg.next.dli[0] !== stg.dli[0] || stg.next.vpd[0] !== stg.vpd[0])) out.push({ level: 'info', title: `${stg.next.inDays <= 1 ? 'Ab morgen' : `In ${stg.next.inDays} Tagen`}: ${stg.next.label}`, text: `Dann gelten höhere Ziele: DLI ${stg.next.dli[0]}–${stg.next.dli[1]}, VPD ${A.fmtKpa(stg.next.vpd[0])}–${A.fmtKpa(stg.next.vpd[1])} kPa. Steigere das Licht langsam.` });
     if (!st.climateOn && !st.lightOn) out.push({ level: 'info', title: 'Mehr Bewertung möglich', text: 'Wenn du beim nächsten Check Klima oder Licht misst, kann die App VPD und DLI für dich prüfen.' });
@@ -384,6 +407,7 @@ export function createCheck(A) {
       if (s === 'measure') st.measureOn = yes;
       if (s === 'climate') st.climateOn = yes;
       if (s === 'light') st.lightOn = yes;
+      if (s === 'health') { st.healthOn = !yes; if (yes) st.symptoms = []; }
       if (s === 'phase') st.milestone = yes ? NEXT_PHASE[curPhase()?.kind ?? 'none'] : null;
       return next();
     }
@@ -395,7 +419,15 @@ export function createCheck(A) {
     if (a === 'next') { haptic('light'); return next(); }
     if (a === 'close') { const S = A.S(); S.lastCheck = A.localIso(); A.save(); close(); A.render(); toast('Check abgeschlossen'); return; }
     if (a === 'save') return save();
-    if (a === 'doctor') return A.openDoctor(noteSymptoms());
+    if (a === 'doctor') return A.openDoctor(st.symptoms, checkContext());
+    if (a === 'sym') {
+      const id = b.dataset.id, on = !st.symptoms.includes(id);
+      st.symptoms = on ? [...st.symptoms, id] : st.symptoms.filter(x => x !== id);
+      b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on));
+      haptic('light');
+      root.querySelector('.ck-foot').innerHTML = symFoot();
+      return;
+    }
     if (a === 'hours') { haptic('light'); return toggle('#ck-hours'); }
     if (a === 'env') { haptic('light'); return toggle(`#ck-x-${b.dataset.k}`); }
     if (a === 'edit') { haptic('light'); collect(); st.toSummary = true; return go(b.dataset.to, false, -1); }
@@ -474,6 +506,10 @@ export function createCheck(A) {
       const photoId = A.uid();
       await A.dbPut('photos', photoId, await A.resizeImage(st.photo));
       add('photo', { photoId }); n++;
+    }
+    if (st.healthOn && st.symptoms.length) {
+      const r = diagResult(), lk = r.causes.filter(c => c.level === 'likely').map(c => c.title), mb = r.causes.filter(c => c.level === 'maybe').map(c => c.title);
+      add('note', { diagnosis: [...st.symptoms] }, `Schadbild: ${st.symptoms.map(id => SYMPTOMS.find(x => x.id === id).label).join(', ')}.` + (lk.length ? ` Wahrscheinlich: ${lk.join(', ')}.` : '') + (mb.length ? ` Möglich: ${mb.join(', ')}.` : '')); n++;
     }
     if (st.note) { add('note', {}, st.note); n++; }
     S.lastCheck = ts;

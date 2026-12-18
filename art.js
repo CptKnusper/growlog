@@ -69,6 +69,11 @@ export const ART = {
     <rect class="dark" x="40" y="24" width="120" height="16" rx="5"/><rect class="y" x="48" y="36" width="104" height="5" rx="2.5"/>
     ${plant(100, 100, .8, 2)}`),
 
+  health: svg(`${ground}${plant(84, 94, 1, 3)}
+    <g transform="rotate(-35 146 70)"><rect class="dark" x="140" y="88" width="12" height="40" rx="6"/></g>
+    <circle class="glass" cx="138" cy="60" r="24"/><circle class="lens-ring" cx="138" cy="60" r="24"/>
+    <path class="g2" d="M128 60 C128 52 136 48 144 50 C142 58 136 62 128 60 Z"/>`),
+
   note: svg(`${ground}
     <rect class="paper" x="52" y="28" width="78" height="108" rx="8"/>
     <rect class="o" x="52" y="28" width="78" height="14" rx="7"/><rect class="o" x="52" y="34" width="78" height="8"/>

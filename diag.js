@@ -4,6 +4,7 @@
 import { STAGES, PH_RANGE, vpdRating, dliRating, ecRating, phRating } from './logic.js';
 
 const n1 = (x) => x.toLocaleString('de-AT', { maximumFractionDigits: 1 });
+const ph1 = (x) => x.toLocaleString('de-AT', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const n2 = (x) => x.toLocaleString('de-AT', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const tage = (d) => d === 0 ? 'heute' : d === 1 ? 'gestern' : `vor ${d} Tagen`;
 
@@ -77,9 +78,9 @@ export const CAUSES = {
     why: 'Bei falschem pH sind Nährstoffe in der Erde blockiert, obwohl genug da wäre. Das sieht dann wie ein Mangel aus.',
     fix: ['Gießwasser vor dem Gießen auf pH 6,3–6,5 einstellen.', 'Erst den pH korrigieren und ein paar Tage beobachten, bevor du mehr düngst.'],
     signals: (c) => [
-      c.phR === 'low' && [3, `Dein pH von ${n1(c.ph)} ist zu niedrig (gut in Erde: ${n1(PH_RANGE[0])}–${n1(PH_RANGE[1])}).`],
-      c.phR === 'high' && [3, `Dein pH von ${n1(c.ph)} ist zu hoch (gut in Erde: ${n1(PH_RANGE[0])}–${n1(PH_RANGE[1])}).`],
-      c.phR === 'ok' && [-2, `Dein pH von ${n1(c.ph)} passt.`],
+      c.phR === 'low' && [3, `Dein pH von ${ph1(c.ph)} ist zu niedrig (gut in Erde: ${ph1(PH_RANGE[0])}–${ph1(PH_RANGE[1])}).`],
+      c.phR === 'high' && [3, `Dein pH von ${ph1(c.ph)} ist zu hoch (gut in Erde: ${ph1(PH_RANGE[0])}–${ph1(PH_RANGE[1])}).`],
+      c.phR === 'ok' && [-2, `Dein pH von ${ph1(c.ph)} passt.`],
       c.ph == null && [0, 'Du hast noch keinen pH gemessen. Miss ihn beim nächsten Gießen, das klärt viel.'],
     ],
   },
@@ -88,7 +89,7 @@ export const CAUSES = {
     why: 'Calcium und Magnesium werden bei LED-Licht und weichem Wasser oft knapp. Häufig steckt aber ein falscher pH dahinter.',
     fix: ['Zuerst den pH prüfen und auf 6,3–6,5 bringen.', 'Ein Cal-Mag-Präparat mit halber Dosis zugeben.'],
     signals: (c) => [
-      (c.phR === 'low' || c.phR === 'high') && [2, `Dein pH von ${n1(c.ph)} erschwert die Aufnahme.`],
+      (c.phR === 'low' || c.phR === 'high') && [2, `Dein pH von ${ph1(c.ph)} erschwert die Aufnahme.`],
       c.ecR === 'low' && [1, `Deine EC von ${n1(c.ec)} ist eher niedrig.`],
       c.stage === 'seedling' && [-1, 'Bei Sämlingen in frischer Erde ist das selten.'],
     ],

@@ -797,7 +797,7 @@ const getCheck = () => check ??= createCheck({
   PHASES, KINDS, PARAMS, WHEELS, activePlants: () => activePlants(S.currentRunId), runEntries: () => runEntries(S.currentRunId),
   currentEnv, phases, plantStatus, nextWater, lastWaterAmounts, vpd, vpdRating, vpdAdvice, dli, dliRating, dliAdvice,
   lightHours, leafOffset, stageFor, ecRating, phRating, PH_RANGE, lastDose, lastMeasure, lastPpfd, products, resizeImage, dbPut,
-  openDoctor: (pre) => getDoctor().open(pre),
+  openDoctor: (pre, extra) => getDoctor().open(pre, extra), diagContext,
 });
 
 // ---------- Diagnose ----------

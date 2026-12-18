@@ -9,10 +9,11 @@ const LEVEL = { likely: 'Wahrscheinlich', maybe: 'Möglich', unlikely: 'Eher nic
 export function createDoctor(A) {
   let root = null, st = null;
 
-  function open(preselect = []) {
+  function open(preselect = [], extra = null) {
     const plants = A.activePlants();
     if (!plants.length) return toast('Keine aktive Pflanze');
-    st = { plantId: plants[0].id, picked: new Set(preselect), step: 'pick', result: null };
+    // extra: Werte aus einem laufenden Pflanzencheck, die noch nicht gespeichert sind
+    st = { plantId: plants[0].id, picked: new Set(preselect), step: 'pick', result: null, extra };
     if (!root) {
       root = document.createElement('div');
       root.className = 'ck dx';
@@ -22,7 +23,7 @@ export function createDoctor(A) {
     }
     document.body.classList.add('ck-open', 'dx-open');
     haptic('light');
-    show('pick', true);
+    if (extra && st.picked.size) { st.step = 'result'; run(true); } else show('pick', true);
     requestAnimationFrame(() => root.classList.add('in'));
   }
   function close() {
@@ -86,17 +87,18 @@ export function createDoctor(A) {
       body: (missing.length ? `<p class="ck-note info">${A.icon('info')} Genauer wird es mit einer Messung von <b>${missing.join(', ')}</b>. Trag sie im nächsten Pflanzencheck ein.</p>` : '')
         + (top.length ? top.map(card).join('') : '<p class="ck-note">Deine Messwerte sprechen gegen alle typischen Ursachen. Beobachte die Pflanze ein paar Tage und mach Fotos, um Veränderungen zu sehen.</p>')
         + (rest.length ? `<details class="dx-more"><summary>Weniger wahrscheinlich (${rest.length})</summary>${rest.map(card).join('')}</details>` : ''),
-      foot: `<button type="button" class="btn" data-dx="save">${A.icon('pencil')} Als Notiz speichern</button>`,
+      // Aus dem Pflanzencheck heraus speichert der Check selbst, hier also nur zurück
+      foot: st.extra ? `<button type="button" class="btn" data-dx="close">Zurück zum Check</button>` : `<button type="button" class="btn" data-dx="save">${A.icon('pencil')} Als Notiz speichern</button>`,
     };
   }
 
-  function run() {
-    const raw = A.diagContext(plant());
+  function run(first = false) {
+    const raw = { ...A.diagContext(plant()), ...(st.extra ?? {}) };
     const r = diagnose([...st.picked], raw);
     r.ctx = { stageLabel: A.STAGES[raw.stage]?.label, measuredAny: [raw.ph, raw.ec, raw.temp, raw.dli].some(v => v != null) };
     st.result = r;
-    haptic('medium');
-    show('result');
+    if (!first) haptic('medium');
+    show('result', first);
   }
 
   async function saveNote() {
