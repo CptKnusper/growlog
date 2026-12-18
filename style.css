@@ -338,7 +338,10 @@ body.sheet-open .fab { opacity: 0; transform: scale(.4); }
 .ck.in { transform: none; }
 body.ck-open { overflow: hidden; }
 body.ck-open .fab { opacity: 0; pointer-events: none; }
-.ck-top { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; min-height: 44px; padding: 0 var(--gutter); }
+.ck-top { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; min-height: 44px; padding: 14px var(--gutter) 2px; }
+/* Halbtransparente Leisten der Startseite nicht durch den Check durchscheinen lassen (iOS zeichnet Weichzeichner sonst teils darüber) */
+body.ck-open .navbar, body.ck-open .tabs { visibility: hidden; }
+.ck.in { will-change: auto; }
 .ck-title { font-weight: 600; }
 .ck-link { color: var(--accent); min-height: 44px; justify-self: start; }
 .ck-top .ck-link:last-child { justify-self: end; }
@@ -347,7 +350,31 @@ body.ck-open .fab { opacity: 0; pointer-events: none; }
 .ck-prog i { flex: 1; height: 4px; border-radius: 2px; background: var(--fill); transition: background .3s; }
 .ck-prog i.done { background: color-mix(in srgb, var(--accent) 55%, transparent); }
 .ck-prog i.on { background: var(--accent); }
-.ck-body { flex: 1; overflow-y: auto; padding: 28px var(--gutter) 16px; -webkit-overflow-scrolling: touch; }
+.ck-body { flex: 1; overflow-y: auto; padding: 24px var(--gutter) 16px; -webkit-overflow-scrolling: touch; display: flex; flex-direction: column; }
+/* Bild in der freien Mitte bei Ja/Nein-Fragen */
+.ck-art { flex: 1; display: grid; place-items: center; min-height: 150px; color: var(--accent); }
+.ck-art-svg { width: min(72%, 260px); height: auto; max-height: 100%; overflow: visible; }
+.ck-art.small { flex: none; min-height: 0; margin-bottom: 4px; }
+.ck-art.small .ck-art-svg { width: min(50%, 170px); }
+.ck-art-svg .f { fill: color-mix(in srgb, currentColor 16%, transparent); }
+.ck-art-svg .soft { opacity: .45; }
+.ck-art-svg .dash { stroke-dasharray: 4 6; }
+.ck-art-svg .w { color: var(--blue); stroke: var(--blue); }
+.ck-art-svg .w.f { fill: color-mix(in srgb, var(--blue) 22%, transparent); }
+.ck-art-svg .o { stroke: var(--orange); }
+.ck-art-svg .fo { fill: var(--orange); }
+.ck-art-svg .y { stroke: var(--orange); opacity: .8; }
+.ck-art-svg .d { fill: color-mix(in srgb, currentColor 35%, transparent); }
+.ck-art-svg { animation: artIn .5s cubic-bezier(.34, 1.56, .64, 1) both .08s; }
+@keyframes artIn { from { opacity: 0; transform: scale(.88); } }
+/* Kleine Bewegung: Tropfen fallen aus der Kanne, Licht flimmert leicht */
+.ck-drops path { animation: drop 1.6s ease-in infinite; }
+.ck-drops path:nth-child(2) { animation-delay: .4s; } .ck-drops path:nth-child(3) { animation-delay: .8s; } .ck-drops path:nth-child(4) { animation-delay: 1.2s; }
+@keyframes drop { 0% { opacity: 0; transform: translateY(-8px); } 30% { opacity: 1; } 100% { opacity: 0; transform: translateY(22px); } }
+.ck-rays { animation: rays 2.4s ease-in-out infinite; }
+@keyframes rays { 50% { opacity: .35; } }
+.ck-photo .ck-art { min-height: 0; display: block; }
+.ck-photo .ck-art-svg { width: 140px; margin: 0 auto 8px; display: block; }
 .ck-body.from-right { animation: ckIn .35s cubic-bezier(.32, .72, 0, 1); }
 .ck-body.from-left { animation: ckBack .35s cubic-bezier(.32, .72, 0, 1); }
 @keyframes ckIn { from { opacity: 0; transform: translateX(32px); } }
@@ -383,7 +410,7 @@ body.ck-open .fab { opacity: 0; pointer-events: none; }
 .ck-photo img { width: 100%; max-height: 300px; object-fit: cover; border-radius: 12px; display: block; margin-bottom: 10px; }
 .ck-foot { padding: 12px var(--gutter) 16px; display: flex; flex-direction: column; gap: 10px; }
 .ck .expand .wheel { opacity: 1; }
-@media (prefers-reduced-motion: reduce) { .ck { transition: none; } .ck-body.from-right, .ck-body.from-left { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .ck { transition: none; } .ck-body.from-right, .ck-body.from-left, .ck-art-svg, .ck-drops path, .ck-rays { animation: none; } }
 /* Pflanzencheck: Phasenwechsel als zweite Wahl, Auswertung */
 .btn.phase-yes svg.i { color: var(--pc); }
 .ck-sub { margin: 6px 4px -6px; color: var(--sec); font-size: .7647rem; }

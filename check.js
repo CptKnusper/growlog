@@ -1,5 +1,6 @@
 // Pflanzencheck: führt Frage für Frage durch alles, was die App erfasst, und speichert am Ende in einem Rutsch.
 import { haptic, toast, askSheet, wheel } from './fx.js';
+import { ART } from './art.js';
 
 const NEXT_PHASE = { none: 'seed', seed: 'germ', germ: 'veg', veg: 'flower', flower: 'harvest', harvest: null };
 // Fortschrittsbalken: Hauptabschnitte
@@ -92,6 +93,8 @@ export function createCheck(A) {
     st.step = id;
     const v = VIEWS[id]();
     const g = STEPS[id];
+    // Bild für Fragen ohne Eingabefeld; Mehrere-Pflanzen-Schritt bekommt es über den Chips
+    if (id === 'plants') v.body = `<div class="ck-art small">${ART.plants}</div>` + v.body;
     root.innerHTML = `
       <div class="ck-top">
         <button type="button" class="ck-link" data-ck="cancel">Abbrechen</button>
@@ -103,7 +106,8 @@ export function createCheck(A) {
         <p class="ck-kicker">${GROUPS[g]}</p>
         <h2 class="ck-q">${v.q}</h2>
         ${v.ctx ? `<p class="ck-ctx">${v.ctx}</p>` : ''}
-        <div class="ck-area">${v.body ?? ''}</div>
+        ${v.body ? `<div class="ck-area">${v.body}</div>` : ''}
+        ${!v.body && ART[id] ? `<div class="ck-art">${ART[id]}</div>` : ''}
       </div>
       <div class="ck-foot">${v.foot}</div>`;
     root.querySelectorAll('.wheel').forEach(wheel);
@@ -178,7 +182,8 @@ export function createCheck(A) {
         <div class="ck-line"><span>Gesamt</span><b class="total" id="ck-total">${A.fmtL(st.water.top + st.water.bottom)}</b></div></div>`,
       foot: nextBtn(),
     }),
-    feed: () => ({ q: 'War Dünger im Wasser?', foot: yesNo(`${A.icon('flask')} Ja, mit Dünger`, 'Nein, nur Wasser') }),
+    // Meist ohne Dünger gegossen, daher ist „Nein“ die Hauptaktion
+    feed: () => ({ q: 'War Dünger im Wasser?', foot: `<button type="button" class="btn" data-ck-ans="no">${A.icon('droplet')} Nein, nur Wasser</button><button type="button" class="btn secondary" data-ck-ans="yes">${A.icon('flask')} Ja, mit Dünger</button>` }),
     feedform: () => ({
       q: 'Welcher Dünger, wie viel?',
       body: `<div class="ck-card"><label class="ck-field"><span>Produkt</span><input name="product" list="ck-products" value="${A.esc(st.feed.product)}" placeholder="Name" autocomplete="off"></label><datalist id="ck-products">${A.products().map(p => `<option value="${A.esc(p)}">`).join('')}</datalist>
@@ -235,7 +240,7 @@ export function createCheck(A) {
     photo: () => ({
       q: 'Magst du ein Foto machen?',
       ctx: 'Fotos zeigen dir später, wie sich die Pflanze entwickelt hat.',
-      body: `<label class="file ck-photo">${st.photoUrl ? `<img src="${st.photoUrl}" alt="">Anderes Foto wählen` : `${A.icon('camera')}<br>Foto aufnehmen oder auswählen`}<input type="file" name="ckphoto" accept="image/*"></label>`,
+      body: `<label class="file ck-photo">${st.photoUrl ? `<img src="${st.photoUrl}" alt="">Anderes Foto wählen` : `<span class="ck-art">${ART.photo}</span>Foto aufnehmen oder auswählen`}<input type="file" name="ckphoto" accept="image/*"></label>`,
       foot: st.photo ? nextBtn() : skipBtn(),
     }),
     note: () => ({
