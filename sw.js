@@ -1,4 +1,4 @@
-const CACHE = 'growlog-v30';
+const CACHE = 'growlog-v31';
 const SHELL = ['./', './index.html', './style.css', './app.js', './logic.js', './fx.js', './check.js', './art.js', './diag.js', './doctor.js', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png'];
 
 // Beim Installieren am HTTP-Cache vorbei laden, sonst landet eine alte Version im neuen Cache.

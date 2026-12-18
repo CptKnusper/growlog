@@ -253,16 +253,16 @@ function plantCard(p, entries) {
   let lightRow = '';
   if (m.light) {
     const h = lightHours(s.env, stg?.phase ?? cur?.kind), d = dli(m.light.ppfd, h), rate = dliRating(d, stg?.key);
-    const verdict = !rate ? '' : rate === 'ok' ? `, passt zu ${stg.label}` : `<b class="warn">, ${rate === 'low' ? 'zu niedrig' : 'zu hoch'}</b>`;
-    lightRow = row('zap', 'var(--ph)', 'Licht', `PPFD ${fmtNum(m.light.ppfd)}${d != null ? `, DLI ${fmtNum(d)}` : ''}`,
-      d != null ? `mol/m²/Tag bei ${fmtNum(h)} h${s.env.hours == null ? ' (angenommen)' : ''}${verdict}` : 'Lichtdauer unter Umgebung eintragen');
+    const verdict = !rate ? '' : rate === 'ok' ? ', passt' : `, <b class="warn">${rate === 'low' ? 'zu niedrig' : 'zu hoch'}</b>`;
+    lightRow = row('zap', 'var(--ph)', 'Licht', `PPFD ${fmtNum(m.light.ppfd)}`,
+      d != null ? `DLI ${fmtNum(d)} bei ${fmtNum(h)} h${verdict}` : 'Lichtdauer unter Umgebung eintragen');
     if (rate && rate !== 'ok') lightRow = tappable(lightRow, `dli:${p.id}`);
   }
   const phec = m.water ? row('tube', 'var(--ph)', 'pH / EC', [m.water.ph != null ? `pH ${fmtNum(m.water.ph)}` : '', m.water.ec != null ? `EC ${fmtNum(m.water.ec)}` : ''].filter(Boolean).join(', '), fmtDay(m.water.ts)) : '';
   let clim = '';
   if (m.climate) {
     const rate = vpdRating(m.climate.vpd, stg?.key);
-    const verdict = !rate ? '' : rate === 'ok' ? `, passt zu ${stg.label}` : `<b class="warn">, ${rate === 'low' ? 'zu niedrig' : 'zu hoch'}</b>`;
+    const verdict = !rate ? '' : rate === 'ok' ? ', passt' : `, <b class="warn">${rate === 'low' ? 'zu niedrig' : 'zu hoch'}</b>`;
     clim = row('thermo', 'var(--ph)', 'Klima', `${fmtNum(m.climate.temp)} °C, ${fmtNum(m.climate.rh)} %`, `VPD ${fmtKpa(m.climate.vpd)} kPa${verdict}`);
     if (rate && rate !== 'ok') clim = tappable(clim, `vpd:${p.id}`);
   }
