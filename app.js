@@ -1,5 +1,6 @@
 import { haptic, isHapticTarget, toast, askSheet, alertSheet, countTo, collapse, rowGestures, sheetDrag, watchVisible, wheel } from './fx.js';
 import { createCheck } from './check.js';
+import { createDoctor } from './doctor.js';
 import { plantStatus, currentEnv, weeklyWater, lastWaterAmounts, milestoneDate, dayNumber, phases, waterInterval, nextWater, vpd, vpdRating, latestMeasures, dli, dliRating, PHOTOPERIOD, vpdAdvice, dliAdvice, STAGES, stageFor, ecRating, phRating, PH_RANGE } from './logic.js';
 
 // ---------- Icons (Lucide, MIT) ----------
@@ -36,6 +37,8 @@ const ICON = {
   info: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>',
   check: '<path d="M20 6 9 17l-5-5"/>',
   plus: '<path d="M5 12h14"/><path d="M12 5v14"/>',
+  minus: '<path d="M5 12h14"/>',
+  stethoscope: '<path d="M11 2v2"/><path d="M5 2v2"/><path d="M5 3H4a2 2 0 0 0-2 2v4a6 6 0 0 0 12 0V5a2 2 0 0 0-2-2h-1"/><path d="M8 15a6 6 0 0 0 12 0v-3"/><circle cx="20" cy="10" r="2"/>',
   archive: '<rect width="20" height="5" x="2" y="3" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/>',
 };
 const icon = (n) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICON[n]}</svg>`;
@@ -314,7 +317,8 @@ function home() {
   return `${header(now.toLocaleDateString('de-AT', { day: 'numeric', month: 'long' }), now.toLocaleDateString('de-AT', { weekday: 'long' })).replace('class="hdr"', 'class="hdr date"')}
     <section class="plants">${plants.map(p => plantCard(p, entries)).join('')}</section>
     <section class="acts">
-      <div><button class="btn big" data-check>${icon('clipcheck')}Pflanzencheck</button><p class="btn-note">${lastCheck}</p></div>
+      <div><button class="btn big" data-check>${icon('clipcheck')}Pflanzencheck</button><p class="btn-note">${lastCheck}</p>
+        <button class="btn tinted doc-btn" data-doctor>${icon('stethoscope')}Pflanze sieht nicht gut aus?</button></div>
       <div class="circles">${Object.entries(TYPES).filter(([t]) => t !== 'feed').map(([t, v]) => `<button class="circ" data-new="${t}"><span>${icon(v.icon)}</span>${v.label}</button>`).join('')}</div>
     </section>
     <h2 class="title2">Zuletzt</h2>
@@ -689,11 +693,12 @@ async function importBackup(file) {
 // ---------- Ereignisse (eine Delegation für alles) ----------
 document.addEventListener('click', async (ev) => {
   if (isHapticTarget(ev.target)) return;
-  const t = ev.target.closest('[data-check],[data-advice],[data-expand],[data-tab],[data-new],[data-entry],[data-close],[data-delete],[data-swipe-del],[data-step],[data-fplant],[data-ftype],[data-week],[data-finish],[data-export],.scrim,.lightbox,img[data-photo]');
+  const t = ev.target.closest('[data-doctor],[data-check],[data-advice],[data-expand],[data-tab],[data-new],[data-entry],[data-close],[data-delete],[data-swipe-del],[data-step],[data-fplant],[data-ftype],[data-week],[data-finish],[data-export],.scrim,.lightbox,img[data-photo]');
   if (!t) return;
   const d = t.dataset;
   if (d.tab || d.new || d.step || d.fplant || d.ftype || d.expand || d.advice) haptic();
   if (d.advice) { showAdvice(d.advice); return; }
+  if (d.doctor != null) { if (!isCurrent()) { ui.runId = S.currentRunId; render(); } getDoctor().open(); return; }
   if (d.check != null) { if (!isCurrent()) { ui.runId = S.currentRunId; render(); } getCheck().start(); return; }
   if (d.expand) {
     const box = $(`#x-${d.expand}`), open = !box.classList.contains('open');
@@ -792,6 +797,38 @@ const getCheck = () => check ??= createCheck({
   PHASES, KINDS, PARAMS, WHEELS, activePlants: () => activePlants(S.currentRunId), runEntries: () => runEntries(S.currentRunId),
   currentEnv, phases, plantStatus, nextWater, lastWaterAmounts, vpd, vpdRating, vpdAdvice, dli, dliRating, dliAdvice,
   lightHours, leafOffset, stageFor, ecRating, phRating, PH_RANGE, lastDose, lastMeasure, lastPpfd, products, resizeImage, dbPut,
+  openDoctor: (pre) => getDoctor().open(pre),
+});
+
+// ---------- Diagnose ----------
+// Rohdaten für diag.js: letzte Messwerte mit Alter in Tagen, Gießrhythmus, Düngen, Umgebung
+function diagContext(plant) {
+  const entries = runEntries(S.currentRunId);
+  const stg = stageFor(plant, entries);
+  const m = latestMeasures(plant, entries, leafOffset());
+  const env = currentEnv(plant, entries);
+  const age = (ts) => ts ? dayNumber(ts) - 1 : null;
+  const ph = phases(plant, entries).at(-1);
+  const nw = nextWater(plant, entries, ph?.start);
+  const waters = entries.filter(e => e.type === 'water' && e.plantIds.includes(plant.id)).sort((a, b) => a.ts < b.ts ? -1 : 1);
+  const lastW = waters.at(-1);
+  const fed = entries.filter(e => e.plantIds.includes(plant.id) && (e.type === 'feed' || e.data?.feed)).sort(byTsDesc)[0];
+  const hours = lightHours(env, stg?.phase ?? ph?.kind) ?? 18;
+  const tot = lastW ? (lastW.data.top || 0) + (lastW.data.bottom || 0) : 0;
+  return {
+    stage: stg?.key ?? null, flowerDay: stg?.phase === 'flower' ? stg.day : null,
+    ph: m.water?.ph ?? null, phAge: age(m.water?.ts), ec: m.water?.ec ?? null, ecAge: age(m.water?.ts),
+    temp: m.climate?.temp ?? null, rh: m.climate?.rh ?? null, vpd: m.climate?.vpd ?? null, climAge: age(m.climate?.ts),
+    dli: m.light ? dli(m.light.ppfd, hours) : null, lightAge: age(m.light?.ts),
+    lamp: env.lamp ?? null, lightPct: env.light ?? null, pot: env.pot ?? null,
+    every: nw?.every ?? null, daysSinceWater: age(lastW?.ts), overdue: nw ? nw.daysLeft < 0 : false,
+    everFed: !!fed, daysSinceFeed: age(fed?.ts), bottomShare: tot ? (lastW.data.bottom || 0) / tot : 0,
+  };
+}
+let doctor;
+const getDoctor = () => doctor ??= createDoctor({
+  S: () => S, save, render, icon, esc, uid, localIso, plantColor, STAGES, diagContext,
+  activePlants: () => activePlants(S.currentRunId), setFlash: (id) => { ui.flash = id; },
 });
 
 // ---------- Start ----------

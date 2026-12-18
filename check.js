@@ -252,7 +252,8 @@ export function createCheck(A) {
     summary: () => {
       const items = summaryItems();
       const ev = evaluate();
-      const evHtml = ev.length ? `<p class="ck-sub">Auswertung</p><div class="ck-eval">${ev.map(x => `<div class="ck-ev ${x.level}"><span class="ck-ev-ic">${A.icon(x.level === 'ok' ? 'check' : x.level === 'warn' ? 'alert' : 'info')}</span><div><b>${x.title}</b>${x.text ? `<p>${x.text}</p>` : ''}</div></div>`).join('')}</div>` : '';
+      const evHtml = (ev.length ? `<p class="ck-sub">Auswertung</p><div class="ck-eval">${ev.map(x => `<div class="ck-ev ${x.level}"><span class="ck-ev-ic">${A.icon(x.level === 'ok' ? 'check' : x.level === 'warn' ? 'alert' : 'info')}</span><div><b>${x.title}</b>${x.text ? `<p>${x.text}</p>` : ''}</div></div>`).join('')}</div>` : '')
+        + (noteProblems().length ? `<button type="button" class="btn tinted" data-ck="doctor">${A.icon('stethoscope')} Ursache genauer prüfen</button>` : '');
       return {
         q: items.length ? 'Passt alles?' : 'Nichts zu speichern',
         ctx: items.length ? 'Unten siehst du, was gut läuft und was du verbessern kannst. Tippe auf eine Zeile, um sie zu ändern.' : 'Du hast in diesem Check nichts eingetragen.',
@@ -277,6 +278,11 @@ export function createCheck(A) {
     if (st.note) out.push({ step: 'note', icon: 'pencil', label: 'Notiz', value: A.esc(st.note.length > 24 ? st.note.slice(0, 24) + '…' : st.note) });
     return out;
   }
+
+  // Auffälligkeiten aus der Notiz, die zur Diagnose passen
+  const NOTE_SYM = { 'gelbe blätter': null, 'hängende blätter': 'droop', 'braune spitzen': 'tips', 'schädlinge': null };
+  const noteProblems = () => Object.keys(NOTE_SYM).filter(k => st.note.toLowerCase().includes(k));
+  const noteSymptoms = () => noteProblems().map(k => NOTE_SYM[k]).filter(Boolean);
 
   // ---------- Auswertung am Ende ----------
   // level: ok (passt), warn (verbessern), info (Hinweis)
@@ -389,6 +395,7 @@ export function createCheck(A) {
     if (a === 'next') { haptic('light'); return next(); }
     if (a === 'close') { const S = A.S(); S.lastCheck = A.localIso(); A.save(); close(); A.render(); toast('Check abgeschlossen'); return; }
     if (a === 'save') return save();
+    if (a === 'doctor') return A.openDoctor(noteSymptoms());
     if (a === 'hours') { haptic('light'); return toggle('#ck-hours'); }
     if (a === 'env') { haptic('light'); return toggle(`#ck-x-${b.dataset.k}`); }
     if (a === 'edit') { haptic('light'); collect(); st.toSummary = true; return go(b.dataset.to, false, -1); }

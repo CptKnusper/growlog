@@ -435,3 +435,51 @@ body.ck-open .navbar, body.ck-open .tabs { visibility: hidden; }
 /* Foto-Schritt: Auswahl in der freien Mitte statt direkt unter der Frage */
 .ck-area:has(> .ck-photo) { flex: 1; justify-content: center; margin-top: 0; }
 .ck-photo { padding: 32px 16px; }
+
+/* ---------- Schadbilder (Diagnose) ---------- */
+.dx-art-svg .g, .dx-art-svg .gv { fill: var(--green); } .dx-art-svg .g2 { fill: color-mix(in srgb, var(--green) 82%, #000); }
+.dx-art-svg .g3 { fill: color-mix(in srgb, var(--green) 62%, #000); } .dx-art-svg .dg { fill: color-mix(in srgb, var(--green) 52%, #000); }
+.dx-art-svg .ly { fill: #e8c547; } .dx-art-svg .lp { fill: #efe7a0; } .dx-art-svg .lp2 { fill: color-mix(in srgb, var(--green) 45%, #fff); }
+.dx-art-svg .lb { fill: #f1eed9; } .dx-art-svg .bt { fill: #9a5b2c; } .dx-art-svg .rs { fill: #b4531c; }
+.dx-art-svg .rib { fill: none; stroke: #fff; stroke-opacity: .35; stroke-width: 1; stroke-linecap: round; }
+.dx-art-svg .stem { fill: none; stroke: color-mix(in srgb, var(--green) 62%, #000); stroke-width: 2.5; stroke-linecap: round; }
+.dx-art-svg .vein { fill: none; stroke: var(--green); stroke-width: 2.4; stroke-linecap: round; } .dx-art-svg .vein.thin { stroke-width: 1.3; }
+.dx-art-svg .web { fill: none; stroke: #fff; stroke-opacity: .75; stroke-width: .8; } .dx-art-svg .dot { fill: #fff; opacity: .9; }
+.dx-art-svg .mw { fill: #fff; opacity: .85; } .dx-art-svg .soil { fill: #4a3426; }
+.dx-art-svg .pot { fill: #c9743f; } .dx-art-svg .pot2 { fill: #a95a29; } .dx-art-svg .dark { fill: #3a3a3c; } .dx-art-svg .y { fill: #ffd60a; }
+.dx-art-svg .gnat { fill: var(--label); } .dx-art-svg .wing { fill: var(--label); opacity: .25; }
+.dx { z-index: 45; }
+.doc-btn { width: 100%; margin-top: 14px; }
+.btn:disabled { opacity: .4; pointer-events: none; }
+.dx-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.dx-card { position: relative; background: var(--cell); border-radius: var(--r); padding: 10px 10px 12px; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 2px; box-shadow: inset 0 0 0 2px transparent; transition: box-shadow .2s, transform .15s; }
+.dx-card .dx-art-svg { width: 100%; max-width: 140px; height: auto; aspect-ratio: 6 / 5; margin-bottom: 4px; }
+.dx-card b { font-size: .8824rem; font-weight: 600; line-height: 1.2; }
+.dx-card small { font-size: .7059rem; color: var(--sec); line-height: 1.25; }
+.dx-card.on { box-shadow: inset 0 0 0 2.5px var(--accent); }
+.dx-card:active { transform: scale(.97); }
+.dx-tick { position: absolute; top: 8px; right: 8px; width: 22px; height: 22px; border-radius: 50%; background: var(--fill); display: grid; place-items: center; color: transparent; transition: background .2s; }
+.dx-card.on .dx-tick { background: var(--accent); color: var(--on-accent); }
+.dx-tick svg.i { width: 14px; height: 14px; }
+.dx-cause { background: var(--cell); border-radius: var(--r); padding: 14px 16px 16px; display: flex; flex-direction: column; gap: 6px; }
+.dx-cause header { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.dx-cause h3 { margin: 0; font-size: 1.0588rem; font-weight: 700; }
+.dx-badge { font-size: .7059rem; font-weight: 600; padding: 3px 9px; border-radius: 999px; }
+.dx-cause.likely .dx-badge { background: color-mix(in srgb, var(--orange) 18%, transparent); color: var(--orange); }
+.dx-cause.maybe .dx-badge { background: color-mix(in srgb, var(--blue) 16%, transparent); color: var(--blue); }
+.dx-cause.unlikely .dx-badge { background: var(--fill); color: var(--sec); }
+.dx-why { margin: 0; color: var(--sec); font-size: .8824rem; line-height: 1.4; }
+.dx-h { margin: 8px 0 0; font-size: .7647rem; font-weight: 600; color: var(--sec); }
+.dx-ev, .dx-fix { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; font-size: .8824rem; line-height: 1.38; }
+.dx-ev li { display: flex; gap: 8px; align-items: flex-start; }
+.dx-ev svg.i { width: 16px; height: 16px; flex: none; margin-top: 1px; }
+.dx-ev.pro svg.i { color: var(--orange); } .dx-ev.con svg.i { color: var(--accent); }
+.dx-fix { counter-reset: fx; }
+.dx-fix li { counter-increment: fx; display: flex; gap: 10px; align-items: flex-start; }
+.dx-fix li::before { content: counter(fx); flex: none; width: 20px; height: 20px; border-radius: 50%; background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); font-size: .7059rem; font-weight: 700; display: grid; place-items: center; margin-top: 1px; }
+
+.dx-more summary { color: var(--accent); font-weight: 600; padding: 10px 4px; list-style: none; cursor: pointer; }
+.dx-more summary::-webkit-details-marker { display: none; }
+.dx-more[open] > .dx-cause + .dx-cause { margin-top: 14px; }
+.ck-note.info { background: color-mix(in srgb, var(--blue) 14%, transparent); color: var(--label); }
+.ck-note.info svg.i { width: 16px; height: 16px; color: var(--blue); vertical-align: -3px; margin-right: 4px; }

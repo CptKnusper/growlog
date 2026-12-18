@@ -80,3 +80,61 @@ export const ART = {
     <circle class="mut" cx="100" cy="94" r="28"/><circle class="b" cx="100" cy="94" r="20"/><circle class="b2" cx="93" cy="87" r="6"/>
     <rect class="y" x="142" y="66" width="12" height="7" rx="3"/>`),
 };
+
+// ---------- Schadbilder ----------
+// Hanfblatt aus 5 oder 7 Fingern. x/y Ansatzpunkt, ang Mittelrichtung (−90 = nach oben), L Länge des Mittelfingers,
+// spread Fächerbreite, wide Fingerbreite, bend Spitzen nach unten (px), cls(i) Farbe je Finger, tip Farbe der Spitzen,
+// half zweifarbige Hälften (eingerollt), veins Adern betont, marks [[finger, t, s, klasse, r]] Punkte auf dem Blatt,
+// web Gespinst zwischen den Spitzen.
+const P = (x, y) => `${x.toFixed(1)} ${y.toFixed(1)}`;
+function leaf({ x, y, ang = -90, L = 40, spread = 1, wide = 1, bend = 0, cls = () => 'g', tip = null, half = null, veins = null, marks = [], web = false, petiole = 14, n = 7 }) {
+  const lens = [1, .88, .66, .42];
+  const h = (n - 1) / 2, r = (a) => a * Math.PI / 180;
+  let out = '', top = '';
+  if (petiole) { const a = r(ang + 180); out += `<path class="stem" d="M${P(x, y)} L${P(x + Math.cos(a) * petiole, y + Math.sin(a) * petiole)}"/>`; }
+  const geo = (i) => {
+    const a = r(ang + i * 31 * spread), len = L * lens[Math.abs(i)], W = len * .2 * wide;
+    const d = [Math.cos(a), Math.sin(a)], nr = [-Math.sin(a), Math.cos(a)], k = bend * len / L;
+    return (t, s, dy = 0) => [x + d[0] * len * t + nr[0] * W * s, y + d[1] * len * t + nr[1] * W * s + dy + k * t * t];
+  };
+  const fingers = [];
+  for (let i = -h; i <= h; i++) fingers.push(i);
+  fingers.sort((a, b) => Math.abs(b) - Math.abs(a)); // außen zuerst, Mittelfinger oben
+  for (const i of fingers) {
+    const at = geo(i), T = at(1, 0);
+    const a1 = at(.28, 1), a2 = at(.7, .78), b1 = at(.28, -1), b2 = at(.7, -.78);
+    out += `<path class="${cls(i)}" d="M${P(x, y)} C${P(...a1)} ${P(...a2)} ${P(...T)} C${P(...b2)} ${P(...b1)} ${P(x, y)} Z"/>`;
+    if (half) out += `<path class="${half}" d="M${P(x, y)} C${P(...a1)} ${P(...a2)} ${P(...T)} Q${P(...at(.5, 0))} ${P(x, y)} Z"/>`;
+    if (tip) out += `<path class="${tip}" d="M${P(...at(.74, .66))} Q${P(...at(.92, .42))} ${P(...T)} Q${P(...at(.92, -.42))} ${P(...at(.74, -.66))} Z"/>`;
+    if (veins) {
+      out += `<path class="vein" d="M${P(x, y)} Q${P(...at(.5, 0))} ${P(...T)}"/>`;
+      for (const t of [.35, .6]) for (const sg of [1, -1]) out += `<path class="vein thin" d="M${P(...at(t, 0))} L${P(...at(t + .14, .75 * sg))}"/>`;
+    } else out += `<path class="rib" d="M${P(...at(.1, 0))} Q${P(...at(.5, 0))} ${P(...at(.88, 0))}"/>`;
+  }
+  for (const [i, t, sg, c, rr] of marks) { if (Math.abs(i) > h) continue; const [mx, my] = geo(i)(t, sg); top += `<circle class="${c}" cx="${mx.toFixed(1)}" cy="${my.toFixed(1)}" r="${rr}"/>`; }
+  if (web) { const tp = [-2, -1, 0, 1, 2].map(i => geo(i)(.82, 0)); top += `<path class="web" d="M${P(...tp[0])} Q${P(x, y - L * .45)} ${P(...tp[2])} Q${P(x, y - L * .45)} ${P(...tp[4])} M${P(...tp[1])} Q${P(x, y - L * .55)} ${P(...tp[3])} M${P(...tp[1])} L${P(...geo(0)(.55, 0))} L${P(...tp[3])}"/>`; }
+  return out + top;
+}
+const lsvg = (body) => `<svg class="dx-art-svg" viewBox="0 0 120 100" aria-hidden="true">${body}</svg>`;
+// kleine Pflanze mit drei Blattpaaren, Farbe je Etage (unten → oben, dann Spitze)
+const smallPlant = (lv) => `<path class="stem" d="M60 98 V12"/>${[[80, 30, lv[0]], [56, 25, lv[1]], [34, 19, lv[2]]].map(([y, L, c]) => leaf({ x: 60, y, ang: -158, L, spread: .5, cls: () => c, petiole: 0, n: 5 }) + leaf({ x: 60, y, ang: -22, L, spread: .5, cls: () => c, petiole: 0, n: 5 })).join('')}${leaf({ x: 60, y: 16, L: 13, spread: .7, cls: () => lv[3] ?? lv[2], petiole: 0, n: 5 })}`;
+// Punkte gleichmäßig über die Finger verteilen
+const scatter = (cls, r, ts = [.35, .6], ss = [.45, -.35]) => [-2, -1, 0, 1, 2].flatMap((i, k) => ts.map((t, j) => [i, t + (k % 2) * .06, ss[(j + k) % ss.length], cls, Array.isArray(r) ? r[(k + j) % r.length] : r]));
+const BIG = { x: 60, y: 90, L: 58 };
+
+export const LEAF = {
+  lowyellow: lsvg(smallPlant(['ly', 'g', 'g'])),
+  newyellow: lsvg(smallPlant(['g', 'g', 'g', 'lp'])),
+  tips: lsvg(leaf({ ...BIG, tip: 'bt' })),
+  claw: lsvg(leaf({ ...BIG, y: 86, L: 62, bend: 30, cls: () => 'dg' })),
+  droop: lsvg(leaf({ x: 60, y: 18, ang: 90, L: 52, spread: .7, bend: 6, cls: () => 'g2', petiole: 12 })),
+  taco: lsvg(leaf({ ...BIG, wide: .75, half: 'g3' })),
+  spots: lsvg(leaf({ ...BIG, marks: scatter('rs', [2.6, 2, 3.1]) })),
+  veins: lsvg(leaf({ ...BIG, cls: () => 'ly', veins: true })),
+  bleach: lsvg(`<rect class="dark" x="18" y="2" width="84" height="9" rx="3"/><rect class="y" x="24" y="9" width="72" height="3" rx="1.5"/>` + leaf({ ...BIG, y: 94, L: 54, cls: (i) => Math.abs(i) <= 1 ? 'lb' : 'g' })),
+  pale: lsvg(leaf({ ...BIG, L: 44, cls: () => 'lp2' })),
+  mites: lsvg(leaf({ ...BIG, web: true, marks: scatter('dot', 1.3, [.3, .45, .62], [.4, -.3, 0]) })),
+  gnats: lsvg(`<path class="pot" d="M34 62 H86 L80 96 H40 Z"/><rect class="pot2" x="30" y="56" width="60" height="9" rx="3"/><ellipse class="soil" cx="60" cy="58" rx="27" ry="3"/>
+    ${[[44, 40], [62, 30], [76, 44], [54, 18], [86, 24]].map(([gx, gy]) => `<g transform="translate(${gx} ${gy})"><ellipse class="wing" cx="-3" cy="-3" rx="4" ry="2.2" transform="rotate(-30)"/><ellipse class="wing" cx="3" cy="-3" rx="4" ry="2.2" transform="rotate(30)"/><ellipse class="gnat" cx="0" cy="0" rx="1.8" ry="3.6"/></g>`).join('')}`),
+  mildew: lsvg(leaf({ ...BIG, marks: scatter('mw', [4.5, 3.4, 5.2], [.4, .65], [.2, -.2]) })),
+};
