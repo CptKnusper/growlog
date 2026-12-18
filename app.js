@@ -253,7 +253,7 @@ function plantCard(p, entries) {
   let lightRow = '';
   if (m.light) {
     const h = lightHours(s.env, stg?.phase ?? cur?.kind), d = dli(m.light.ppfd, h), rate = dliRating(d, stg?.key);
-    const verdict = !rate ? '' : rate === 'ok' ? ', passt' : `, <b class="warn">${rate === 'low' ? 'zu niedrig' : 'zu hoch'}</b>`;
+    const verdict = !rate ? '' : rate === 'ok' ? ', <b class="good">passt</b>' : `, <b class="warn">${rate === 'low' ? 'zu niedrig' : 'zu hoch'}</b>`;
     lightRow = row('zap', 'var(--ph)', 'Licht', `PPFD ${fmtNum(m.light.ppfd)}`,
       d != null ? `DLI ${fmtNum(d)} bei ${fmtNum(h)} h${verdict}` : 'Lichtdauer unter Umgebung eintragen');
     if (rate && rate !== 'ok') lightRow = tappable(lightRow, `dli:${p.id}`);
@@ -262,7 +262,7 @@ function plantCard(p, entries) {
   let clim = '';
   if (m.climate) {
     const rate = vpdRating(m.climate.vpd, stg?.key);
-    const verdict = !rate ? '' : rate === 'ok' ? ', passt' : `, <b class="warn">${rate === 'low' ? 'zu niedrig' : 'zu hoch'}</b>`;
+    const verdict = !rate ? '' : rate === 'ok' ? ', <b class="good">passt</b>' : `, <b class="warn">${rate === 'low' ? 'zu niedrig' : 'zu hoch'}</b>`;
     clim = row('thermo', 'var(--ph)', 'Klima', `${fmtNum(m.climate.temp)} °C, ${fmtNum(m.climate.rh)} %`, `VPD ${fmtKpa(m.climate.vpd)} kPa${verdict}`);
     if (rate && rate !== 'ok') clim = tappable(clim, `vpd:${p.id}`);
   }
