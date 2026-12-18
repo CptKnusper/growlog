@@ -238,7 +238,7 @@ export function createCheck(A) {
       };
     },
     photo: () => ({
-      q: 'Magst du ein Foto machen?',
+      q: 'Möchtest du ein Foto machen?',
       ctx: 'Fotos zeigen dir später, wie sich die Pflanze entwickelt hat.',
       body: `<label class="file ck-photo">${st.photoUrl ? `<img src="${st.photoUrl}" alt="">Anderes Foto wählen` : `<span class="ck-art">${ART.photo}</span>Foto aufnehmen oder auswählen`}<input type="file" name="ckphoto" accept="image/*"></label>`,
       foot: st.photo ? nextBtn() : skipBtn(),
