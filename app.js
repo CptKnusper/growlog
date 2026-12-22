@@ -62,11 +62,11 @@ const KINDS = { seed: 'Samen gesetzt', germ: 'Gekeimt', veg: 'Vegetation begonne
 const PLANT_COLORS = ['var(--p1)', 'var(--p2)'];
 // Phase = jüngster Meilenstein. `day(n)` ergibt die Zeile unter der großen Zahl.
 const PHASES = {
-  seed: { label: 'Aussaat', color: 'var(--ph-seed)', day: 'Tag seit Aussaat', icon: 'seed' },
-  germ: { label: 'Keimling', color: 'var(--ph-germ)', day: 'Tag der Keimlingsphase', icon: 'sprout' },
-  veg: { label: 'Vegetation', color: 'var(--ph-veg)', day: 'Tag der Vegetationsphase', icon: 'leaf' },
-  flower: { label: 'Blüte', color: 'var(--ph-flower)', day: 'Blütetag', icon: 'flower' },
-  harvest: { label: 'Ernte', color: 'var(--ph-harvest)', day: 'Tag seit der Ernte', icon: 'scissors' },
+  seed: { label: 'Aussaat', color: 'var(--ph-seed)', ink: 'var(--ph-seed-ink)', day: 'Tag seit Aussaat', icon: 'seed' },
+  germ: { label: 'Keimling', color: 'var(--ph-germ)', ink: 'var(--ph-germ-ink)', day: 'Tag der Keimlingsphase', icon: 'sprout' },
+  veg: { label: 'Vegetation', color: 'var(--ph-veg)', ink: 'var(--ph-veg-ink)', day: 'Tag der Vegetationsphase', icon: 'leaf' },
+  flower: { label: 'Blüte', color: 'var(--ph-flower)', ink: 'var(--ph-flower-ink)', day: 'Blütetag', icon: 'flower' },
+  harvest: { label: 'Ernte', color: 'var(--ph-harvest)', ink: 'var(--ph-harvest-ink)', day: 'Tag seit der Ernte', icon: 'scissors' },
 };
 
 // ---------- Hilfen ----------
@@ -75,6 +75,7 @@ const pad = (n) => String(n).padStart(2, '0');
 const localIso = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 const fmtL = (n) => n.toLocaleString('de-AT', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + ' l';
 const fmtKpa = (n) => n == null ? '–' : n.toLocaleString('de-AT', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const fmt1 = (n) => n.toLocaleString('de-AT', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const fmtNum = (n) => n == null ? '–' : n.toLocaleString('de-AT', { maximumFractionDigits: 1 });
 const fmtDay = (ts) => new Date(ts).toLocaleDateString('de-AT', { weekday: 'short', day: 'numeric', month: 'short' });
 const fmtTime = (ts) => new Date(ts).toLocaleTimeString('de-AT', { hour: '2-digit', minute: '2-digit' });
@@ -89,18 +90,32 @@ function openDb() {
   return new Promise((res, rej) => {
     const r = indexedDB.open('growlog', 1);
     r.onupgradeneeded = () => { r.result.createObjectStore('state'); r.result.createObjectStore('photos'); };
-    r.onsuccess = () => res(r.result);
+    r.onsuccess = () => { const d = r.result; d.onclose = () => { if (db === d) db = null; }; res(d); };
     r.onerror = () => rej(r.error);
   });
 }
 // Ein Vorgang gilt erst als erledigt, wenn die Datenbank die Transaktion abgeschlossen hat (nicht schon, wenn die
 // Anfrage angenommen wurde). Bricht sie ab, z. B. weil der Speicher voll ist, wird das als Fehler gemeldet.
-const tx = (store, mode, fn) => new Promise((res, rej) => {
+const txOnce = (store, mode, fn) => new Promise((res, rej) => {
   const t = db.transaction(store, mode);
   const req = fn(t.objectStore(store));
   t.oncomplete = () => res(req.result);
   t.onabort = t.onerror = () => rej(t.error ?? req.error ?? new Error('Datenbankfehler'));
 });
+// iOS trennt die Verbindung zur Datenbank gelegentlich, während die App im Hintergrund liegt. Danach scheitert jeder
+// Zugriff, bis die Verbindung neu geöffnet wird. Deshalb: neu öffnen und den Vorgang einmal wiederholen. Ein gescheiterter
+// Vorgang hat nichts geschrieben, die Wiederholung kann also nichts verdoppeln. Voller Speicher wird nicht wiederholt.
+const lostConnection = (err) => ['InvalidStateError', 'UnknownError', 'TransactionInactiveError'].includes(err?.name) || /connection|closing|closed/i.test(String(err?.message ?? ''));
+async function tx(store, mode, fn) {
+  if (!db) db = await openDb();
+  try { return await txOnce(store, mode, fn); }
+  catch (err) {
+    if (!lostConnection(err)) throw err;
+    try { db?.close(); } catch { /* war schon geschlossen */ }
+    db = await openDb();
+    return txOnce(store, mode, fn);
+  }
+}
 const dbGet = (store, key) => tx(store, 'readonly', s => s.get(key));
 const dbPut = (store, key, val) => tx(store, 'readwrite', s => s.put(val, key));
 const dbDel = (store, key) => tx(store, 'readwrite', s => s.delete(key));
@@ -109,7 +124,7 @@ const dbKeys = (store) => tx(store, 'readonly', s => s.getAllKeys());
 
 // ---------- Zustand ----------
 let S;
-const ui = { tab: 'home', sheet: null, runId: null, filterPlant: null, filterType: null, chartWeek: null, flash: null };
+const ui = { tab: 'home', sheet: null, runId: null, filterPlant: null, filterType: null, chartWeek: null, flash: null, openChecks: new Set(), trendSel: null };
 const shownCounts = new Map(); // zuletzt angezeigte Tageszahl je Pflanze, für die Zähl-Animation
 const photoUrls = new Map();
 
@@ -202,7 +217,7 @@ const row = (ic, tint, label, value, sub = '') =>
   `<div class="field"><span class="lbl"><span class="tile" style="--t:${tint}">${icon(ic)}</span>${label}</span><span class="val">${value}${sub ? `<small>${sub}</small>` : ''}</span></div>`;
 
 // Kartenzeile antippbar machen (öffnet eine Erklärung, wie man in den Zielbereich kommt)
-const tappable = (html, key) => html.replace(/^<div class="field">/, `<button type="button" class="field pick-row advice" data-advice="${key}">`).replace(/<\/div>$/, `<span class="chev" aria-hidden="true"></span></button>`);
+const tappable = (html, attr) => html.replace(/^<div class="field">/, `<button type="button" class="field pick-row advice" ${attr}>`).replace(/<\/div>$/, `<span class="chev" aria-hidden="true"></span></button>`);
 
 // Wohlfühltemperatur je Phase als Ausgangspunkt für die Kombi-Empfehlung
 const COMFORT_TEMP = { germ: 24, veg: 25, flower: 24 };
@@ -304,20 +319,23 @@ function plantCard(p, entries) {
        <div class="count"><span class="n" data-count="${cur.days}" data-key="${p.id}">${cur.days}.</span><span class="what">${PHASES[cur.kind].day}</span></div>
        ${stg ? `<p class="stage-line"><b>${stg.label}</b>${stg.next ? `, ${stg.next.inDays <= 1 ? 'ab morgen' : `in ${stg.next.inDays} Tagen`} ${stg.next.label}` : ''}</p>` : ''}
        ${phaseStrip(ph)}</div>`;
+  // Gießen in einer Zeile: nächster Termin groß, darunter letztes Gießen und Rhythmus
+  // (Rhythmus der aktuellen Phase, solange dort noch keine zwei Gießvorgänge liegen der des ganzen Durchgangs)
   const iv = waterInterval(p, entries, cur?.start);
-  const interval = iv.avg != null
-    ? row('repeat', 'var(--ph)', 'Gießintervall', `alle ${fmtNum(iv.avg)} ${iv.avg === 1 ? 'Tag' : 'Tage'}`, `${iv.count}× in dieser Phase`)
-    : row('repeat', 'var(--ph)', 'Gießintervall', '–', iv.count ? 'ab dem 2. Gießen' : 'noch nicht gegossen');
   const nw = nextWater(p, entries, cur?.start);
   const dueText = (n) => n > 1 ? `in ${n} Tagen` : n === 1 ? 'morgen' : n === 0 ? '<b class="due">heute</b>' : `<b class="due">seit ${-n} ${n === -1 ? 'Tag' : 'Tagen'} fällig</b>`;
-  const next = nw && isCurrent() ? row('calendar', 'var(--ph)', 'Nächstes Gießen', dueText(nw.daysLeft),
-    `${fmtDay(nw.date + 'T12:00')}${nw.basis === 'all' ? ', geschätzt' : ''}`) : '';
-  const water = s.lastWater
-    ? row('droplet', 'var(--ph)', 'Gegossen', s.lastWater.daysAgo === 0 ? 'heute' : s.lastWater.daysAgo === 1 ? 'gestern' : `vor ${s.lastWater.daysAgo} Tagen`, fmtL(s.lastWater.liters))
-    : row('droplet', 'var(--ph)', 'Gegossen', 'noch nie');
-  // Lichtdauer erscheint als Zusatz bei der Beleuchtung, nicht als eigene Zeile
-  const env = Object.keys(PARAMS).filter(k => s.env[k] != null && !(k === 'hours' && s.env.light != null))
-    .map(k => row(PARAMS[k].icon, 'var(--ph)', PARAMS[k].label, `${fmtNum(s.env[k])} ${PARAMS[k].unit}`, k === 'light' && s.env.hours != null ? `${fmtNum(s.env.hours)} h Licht am Tag` : '')).join('');
+  const ago = (n) => n === 0 ? 'heute' : n === 1 ? 'gestern' : `vor ${n} Tagen`;
+  const every = iv.avg ?? nw?.every ?? null;
+  const rhythm = every != null ? `alle ${fmtNum(every)} ${every === 1 ? 'Tag' : 'Tage'}` : null;
+  const water = !s.lastWater ? row('droplet', 'var(--ph)', 'Gießen', 'noch nie')
+    : nw && isCurrent() ? row('droplet', 'var(--ph)', 'Gießen', dueText(nw.daysLeft), `zuletzt ${ago(s.lastWater.daysAgo)} · ${rhythm}`)
+    : row('droplet', 'var(--ph)', 'Gießen', `zuletzt ${ago(s.lastWater.daysAgo)}`, rhythm ?? 'Rhythmus ab dem 2. Gießen');
+  // Umgebung in einer Zeile: Lampe (Leistung, Abstand), darunter Lichtdauer und Topf. Tipp öffnet „Umgebung“ zum Ändern.
+  const e = s.env;
+  const lamp = [e.light != null ? `${fmtNum(e.light)} %` : '', e.lamp != null ? `${fmtNum(e.lamp)} cm` : ''].filter(Boolean).join(', ');
+  const rest = [e.hours != null ? `${fmtNum(e.hours)} h Licht` : '', e.pot != null ? `Topf ${fmtNum(e.pot)} l` : ''].filter(Boolean);
+  const env = !lamp && !rest.length ? ''
+    : tappable(lamp ? row('sun', 'var(--ph)', 'Umgebung', `Lampe ${lamp}`, rest.join(' · ')) : row('sun', 'var(--ph)', 'Umgebung', rest[0], rest.slice(1).join(' · ')), 'data-new="env"');
   const m = latestMeasures(p, entries, leafOffset());
   let lightRow = '';
   if (m.light) {
@@ -325,17 +343,18 @@ function plantCard(p, entries) {
     const verdict = !rate ? '' : rate === 'ok' ? ', <b class="good">passt</b>' : `, <b class="warn">${rate === 'low' ? 'zu niedrig' : 'zu hoch'}</b>`;
     lightRow = row('zap', 'var(--ph)', 'Licht', `PPFD ${fmtNum(m.light.ppfd)}`,
       d != null ? `DLI ${fmtNum(d)} bei ${fmtNum(h)} h${verdict}` : 'Lichtdauer unter Umgebung eintragen');
-    lightRow = tappable(lightRow, `dli:${p.id}`);
+    lightRow = tappable(lightRow, `data-advice="dli:${p.id}"`);
   }
-  const phec = m.water ? row('tube', 'var(--ph)', 'pH / EC', [m.water.ph != null ? `pH ${fmtNum(m.water.ph)}` : '', m.water.ec != null ? `EC ${fmtNum(m.water.ec)}` : ''].filter(Boolean).join(', '), fmtDay(m.water.ts)) : '';
+  const one = (n) => n.toLocaleString('de-AT', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  const phec = m.water ? row('tube', 'var(--ph)', 'pH / EC', [m.water.ph != null ? `pH ${one(m.water.ph)}` : '', m.water.ec != null ? `EC ${one(m.water.ec)}` : ''].filter(Boolean).join(', '), fmtDay(m.water.ts)) : '';
   let clim = '';
   if (m.climate) {
     const rate = vpdRating(m.climate.vpd, stg?.key);
     const verdict = !rate ? '' : rate === 'ok' ? ', <b class="good">passt</b>' : `, <b class="warn">${rate === 'low' ? 'zu niedrig' : 'zu hoch'}</b>`;
     clim = row('thermo', 'var(--ph)', 'Klima', `${fmtNum(m.climate.temp)} °C, ${fmtNum(m.climate.rh)} %`, `VPD ${fmtKpa(m.climate.vpd)} kPa${verdict}`);
-    if (rate && rate !== 'ok') clim = tappable(clim, `vpd:${p.id}`);
+    if (rate && rate !== 'ok') clim = tappable(clim, `data-advice="vpd:${p.id}"`);
   }
-  return `<article class="group plant" style="--pc:${plantColor(p)};--ph:${cur ? PHASES[cur.kind].color : 'var(--accent)'}">${hero}${next}${interval}${water}${phec}${clim}${lightRow}${env}</article>`;
+  return `<article class="group plant" style="--pc:${plantColor(p)};--ph:${cur ? PHASES[cur.kind].color : 'var(--accent)'};--ph-ink:${cur ? PHASES[cur.kind].ink : 'var(--accent-ink)'}">${hero}${water}${phec}${clim}${lightRow}${env}</article>`;
 }
 
 function entryTitle(e) {
@@ -366,12 +385,47 @@ function entryRow(e) {
   const live = e.runId === S.currentRunId;
   return `<div class="swipe ${ui.flash === e.id ? 'new' : ''}" data-id="${e.id}" data-swipe="${live ? 1 : 0}">${live ? `<button class="swipe-del" type="button" data-swipe-del="${e.id}" tabindex="-1">${icon('trash')}<span>Löschen</span></button>` : ''}<button class="row" data-entry="${e.id}"><span class="ic">${ic}</span><span class="body"><span class="t">${title}<small>${subline}</small></span><time>${fmtTime(e.ts)}</time></span></button></div>`;
 }
-function feed(entries) {
-  let out = '', open = '';
+// Einträge eines Pflanzenchecks (gleiche checkId) werden zu einer aufklappbaren Zeile. `entries` ist absteigend sortiert.
+// Ergebnis: Liste aus { e } (einzelner Eintrag) und { check, entries } (Gruppe, ab zwei Einträgen).
+function groupItems(entries) {
+  const out = [], byCheck = new Map();
   for (const e of entries) {
-    const k = dateKey(e.ts);
-    if (k !== open) { out += `${open ? '</div>' : ''}<h3 class="sec">${fmtDay(e.ts)}</h3><div class="group">`; open = k; }
-    out += entryRow(e);
+    if (!e.checkId) { out.push({ e }); continue; }
+    let g = byCheck.get(e.checkId);
+    if (!g) { g = { check: e.checkId, entries: [] }; byCheck.set(e.checkId, g); out.push(g); }
+    g.entries.push(e);
+  }
+  return out.map(x => x.entries?.length === 1 ? { e: x.entries[0] } : x);
+}
+const CHECK_ORDER = ['milestone', 'env', 'water', 'climate', 'photo', 'note'];
+const checkPart = (e) => {
+  const d = e.data;
+  switch (e.type) {
+    case 'water': return `${fmtL(d.top + d.bottom)} gegossen`;
+    case 'climate': return d.temp != null ? `${fmtNum(d.temp)} °C, ${fmtNum(d.rh)} %` : `PPFD ${fmtNum(d.ppfd)}`;
+    case 'milestone': return KINDS[d.kind];
+    case 'env': return 'Umgebung geändert';
+    case 'photo': return 'Foto';
+    case 'note': return d.diagnosis ? 'Schadbild' : 'Notiz';
+    default: return TYPES[e.type]?.label ?? 'Eintrag';
+  }
+};
+function checkRow(g) {
+  const list = [...g.entries].sort((a, b) => CHECK_ORDER.indexOf(a.type) - CHECK_ORDER.indexOf(b.type));
+  const open = ui.openChecks.has(g.check);
+  const photo = list.find(e => e.type === 'photo');
+  const ic = photo ? `<img data-photo="${photo.data.photoId}" alt="">` : icon('clipcheck');
+  const parts = [...new Set(list.map(checkPart))].join(' · ');
+  return `<div class="grp ${open ? 'open' : ''}" data-grp="${g.check}">
+    <button class="row grp-head" type="button" data-grp-toggle="${g.check}" aria-expanded="${open}"><span class="ic">${ic}</span><span class="body"><span class="t">Pflanzencheck<small>${parts}</small></span><time>${fmtTime(list[0].ts)}</time><span class="chev" aria-hidden="true"></span></span></button>
+    <div class="expand ${open ? 'open' : ''}"><div class="grp-items">${list.map(entryRow).join('')}</div></div></div>`;
+}
+function feed(items) {
+  let out = '', open = '';
+  for (const it of items) {
+    const ts = (it.e ?? it.entries[0]).ts, k = dateKey(ts);
+    if (k !== open) { out += `${open ? '</div>' : ''}<h3 class="sec">${fmtDay(ts)}</h3><div class="group">`; open = k; }
+    out += it.e ? entryRow(it.e) : checkRow(it);
   }
   return out + (open ? '</div>' : '');
 }
@@ -379,10 +433,11 @@ function feed(entries) {
 function home() {
   const entries = runEntries();
   const plants = activePlants();
-  const last = [...entries].sort(byTsDesc).slice(0, 5);
+  const last = groupItems([...entries].sort(byTsDesc)).slice(0, 5);
   const now = new Date();
   const lc = S.lastCheck ? dayNumber(S.lastCheck) - 1 : null;
-  const lastCheck = lc == null ? 'Noch kein Check. Er führt dich in einer Minute durch Gießen, Klima, Licht und Phase.' : `Zuletzt geprüft: ${lc === 0 ? 'heute' : lc === 1 ? 'gestern' : `vor ${lc} Tagen`}, ${fmtTime(S.lastCheck)}`;
+  const lastCheck = draftMeta && isCurrent() ? `Angefangener Check von ${fmtTime(draftMeta.savedAt)} Uhr. Tippe auf Pflanzencheck, um weiterzumachen.`
+    : lc == null ? 'Noch kein Check. Er führt dich in einer Minute durch Gießen, Klima, Licht und Phase.' : `Zuletzt geprüft: ${lc === 0 ? 'heute' : lc === 1 ? 'gestern' : `vor ${lc} Tagen`}, ${fmtTime(S.lastCheck)}`;
   return `${header(now.toLocaleDateString('de-AT', { day: 'numeric', month: 'long' }), now.toLocaleDateString('de-AT', { weekday: 'long' })).replace('class="hdr"', 'class="hdr date"')}
     <section class="plants">${plants.map(p => plantCard(p, entries)).join('')}</section>
     <section class="acts">
@@ -406,33 +461,117 @@ function history() {
   if (ui.filterPlant) entries = entries.filter(e => e.plantIds.includes(ui.filterPlant));
   if (ui.filterType) entries = entries.filter(e => e.type === ui.filterType);
   return `${header('Verlauf', `${entries.length} ${entries.length === 1 ? 'Eintrag' : 'Einträge'}`)}${runSel ? `<div class="group"><div class="field"><span class="lbl">Durchgang</span>${runSel}</div></div>` : ''}${chips}
-    <section class="feed">${feed(entries) || '<div class="nothing">Keine Einträge für diese Auswahl.</div>'}</section>`;
+    <section class="feed">${feed(ui.filterType ? entries.map(e => ({ e })) : groupItems(entries)) || '<div class="nothing">Keine Einträge für diese Auswahl.</div>'}</section>`;
 }
 
-function chart() {
-  const plants = activePlants();
-  const entries = runEntries();
+// ---------- Grafik ----------
+// Achsenschritt in „runden“ Zahlen (1, 2, 2,5, 5 mal Zehnerpotenz)
+const niceStep = (span, n = 4) => { const raw = span / n, p = 10 ** Math.floor(Math.log10(raw)), f = raw / p; return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * p; };
+const fmtAxis = (v) => (Math.round(v * 100) / 100).toLocaleString('de-AT', { maximumFractionDigits: 2 });
+const DAY_MS = 86400000;
+const midnight = (ts) => { const d = new Date(ts); d.setHours(0, 0, 0, 0); return d; };
+const endOfDay = (d) => `${localIso(d).slice(0, 10)}T23:59`;
+
+// Gießmenge je Woche. Die Achse richtet sich nach den eigenen Mengen (0,2 l füllen die Höhe genauso wie 5 l).
+function waterCard(plants, entries) {
   const weeks = plants.map(p => weeklyWater(entries, p.id, 12));
-  const max = Math.max(1, ...weeks.flat().map(w => w.top + w.bottom));
+  const top = Math.max(0, ...weeks.flat().map(w => w.top + w.bottom));
+  const step = niceStep(top || 1, 4), max = Math.max(step, Math.ceil((top - 1e-9) / step) * step);
   const W = 360, H = 190, L = 30, B = 24, T = 10;
   const slot = (W - L) / 12, bw = Math.min(14, (slot - 6) / plants.length);
   const y = (v) => T + (H - B - T) * (1 - v / max);
-  const step = max > 8 ? 4 : max > 4 ? 2 : max > 2 ? 1 : 0.5;
   let grid = '';
-  for (let v = 0; v <= max; v += step) grid += `<line class="grid" x1="${L}" x2="${W}" y1="${y(v)}" y2="${y(v)}"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${fmtNum(v)}</text>`;
+  for (let v = 0; v <= max + 1e-9; v += step) grid += `<line class="grid" x1="${L}" x2="${W}" y1="${y(v)}" y2="${y(v)}"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${fmtAxis(v)}</text>`;
   // Ausgewählte Woche: helles Band dahinter. Oben: volle Farbe. Unten: helle Füllung mit Rand in derselben Farbe.
   let bars = ui.chartWeek != null ? `<rect class="band" x="${L + ui.chartWeek * slot + 1}" y="${T - 4}" width="${slot - 2}" height="${H - B - T + 4}" rx="6"/>` : '';
   weeks.forEach((ws, pi) => ws.forEach((w, wi) => {
     const x = L + wi * slot + (slot - bw * plants.length - 2 * (plants.length - 1)) / 2 + pi * (bw + 2);
     const c = plantColor(plants[pi]);
-    if (w.bottom) bars += `<rect class="bar" data-week="${wi}" x="${x + .75}" y="${y(w.bottom) + .75}" width="${bw - 1.5}" height="${Math.max(0, y(0) - y(w.bottom) - 1.5)}" rx="2" fill="${c}" fill-opacity=".28" stroke="${c}" stroke-width="1.5"/>`;
-    if (w.top) bars += `<rect class="bar" data-week="${wi}" x="${x}" y="${y(w.top + w.bottom)}" width="${bw}" height="${Math.max(0, y(w.bottom) - y(w.top + w.bottom) - (w.bottom ? 2 : 0))}" rx="3" fill="${c}"/>`;
+    if (w.bottom) bars += `<rect x="${x + .75}" y="${y(w.bottom) + .75}" width="${bw - 1.5}" height="${Math.max(0, y(0) - y(w.bottom) - 1.5)}" rx="2" fill="${c}" fill-opacity=".28" stroke="${c}" stroke-width="1.5"/>`;
+    if (w.top) bars += `<rect x="${x}" y="${y(w.top + w.bottom)}" width="${bw}" height="${Math.max(0, y(w.bottom) - y(w.top + w.bottom) - (w.bottom ? 2 : 0))}" rx="3" fill="${c}"/>`;
     if (pi === 0 && wi % 2 === 1) bars += `<text x="${L + wi * slot + slot / 2}" y="${H - 6}" text-anchor="middle">${w.weekStart.slice(8)}.${w.weekStart.slice(5, 7)}.</text>`;
   }));
+  // Antippbar ist die ganze Spalte der Woche, nicht nur der schmale Balken
+  const hits = weeks[0].map((w, wi) => `<rect class="hit" data-week="${wi}" x="${L + wi * slot}" y="0" width="${slot}" height="${H}"/>`).join('');
   const wi = ui.chartWeek;
-  const readout = wi == null ? 'Tippe auf einen Balken für die Zahlen.' :
-    `Woche ab ${fmtDay(weeks[0][wi].weekStart)}: ` + plants.map((p, pi) => `${esc(p.name)} ${fmtL(weeks[pi][wi].top + weeks[pi][wi].bottom)} (${fmtL(weeks[pi][wi].top)} oben, ${fmtL(weeks[pi][wi].bottom)} unten)`).join(', ');
-  const legend = `<div class="legend">${plants.map(p => `<span style="--pc:${plantColor(p)}"><i></i>${esc(p.name)}</span>`).join('')}<span style="--pc:${plants.length > 1 ? 'var(--label)' : plantColor(plants[0])}"><i></i>von oben</span><span style="--pc:${plants.length > 1 ? 'var(--label)' : plantColor(plants[0])}"><i class="lo"></i>von unten</span></div>`;
+  const readout = wi == null ? 'Tippe auf eine Woche für die Zahlen.' :
+    `Woche ab ${fmtDay(weeks[0][wi].weekStart)}: ` + plants.map((p, pi) => `${plants.length > 1 ? esc(p.name) + ' ' : ''}${fmtL(weeks[pi][wi].top + weeks[pi][wi].bottom)} (${fmtL(weeks[pi][wi].top)} oben, ${fmtL(weeks[pi][wi].bottom)} unten)`).join(', ');
+  const legend = `<div class="legend">${plants.length > 1 ? plants.map(p => `<span style="--pc:${plantColor(p)}"><i></i>${esc(p.name)}</span>`).join('') : ''}<span style="--pc:${plants.length > 1 ? 'var(--label)' : plantColor(plants[0])}"><i></i>von oben</span><span style="--pc:${plants.length > 1 ? 'var(--label)' : plantColor(plants[0])}"><i class="lo"></i>von unten</span></div>`;
+  return `<div class="card"><h3 class="card-t">Gießmenge<small>Liter pro Woche</small></h3><svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Gießmenge pro Woche">${grid}${bars}${hits}</svg>${legend}<div class="readout">${readout}</div></div>`;
+}
+
+// Messwerte über die Zeit: je Größe eine Reihe pro Pflanze und der Zielbereich der Phase, die an dem Tag galt
+function trendCharts(plants, entries) {
+  const stageAt = (p, ts) => stageFor(p, entries.filter(e => e.ts <= ts), new Date(ts));
+  const hoursAt = (p, ts) => { const before = entries.filter(e => e.ts <= ts); return lightHours(currentEnv(p, before), phases(p, before, new Date(ts)).at(-1)?.kind); };
+  const of = (p, type, has) => entries.filter(e => e.type === type && e.plantIds.includes(p.id) && has(e.data)).sort((a, b) => a.ts < b.ts ? -1 : 1);
+  const defs = [
+    { id: 'vpd', title: 'VPD', unit: 'kPa', fmt: fmtKpa, band: (st) => st?.vpd,
+      pts: (p) => of(p, 'climate', d => d.temp != null && d.rh != null).map(e => { const v = vpd(e.data.temp, e.data.rh, leafOffset()); return { ts: e.ts, v, rate: vpdRating(v, stageAt(p, e.ts)?.key), extra: `${fmtNum(e.data.temp)} °C, ${fmtNum(e.data.rh)} %` }; }) },
+    { id: 'dli', title: 'Licht (DLI)', unit: 'mol/m²/Tag', fmt: fmtNum, band: (st) => st?.dli,
+      pts: (p) => of(p, 'climate', d => d.ppfd != null).map(e => { const h = hoursAt(p, e.ts), v = dli(e.data.ppfd, h); return v == null ? null : { ts: e.ts, v, rate: dliRating(v, stageAt(p, e.ts)?.key), extra: `PPFD ${fmtNum(e.data.ppfd)} bei ${fmtNum(h)} h` }; }).filter(Boolean) },
+    { id: 'ph', title: 'pH', unit: '', fmt: (v) => v.toLocaleString('de-AT', { minimumFractionDigits: 1, maximumFractionDigits: 1 }), band: () => PH_RANGE,
+      pts: (p) => of(p, 'water', d => d.ph != null).map(e => ({ ts: e.ts, v: e.data.ph, rate: phRating(e.data.ph) })) },
+    { id: 'ec', title: 'EC', unit: 'mS/cm', fmt: (v) => v.toLocaleString('de-AT', { minimumFractionDigits: 1, maximumFractionDigits: 1 }), band: (st) => st?.ec,
+      pts: (p) => of(p, 'water', d => d.ec != null).map(e => ({ ts: e.ts, v: e.data.ec, rate: ecRating(e.data.ec, stageAt(p, e.ts)?.key) })) },
+  ];
+  return defs.map(def => ({ ...def, series: plants.map(p => ({ p, pts: def.pts(p) })).filter(s => s.pts.length), stageAt })).filter(c => c.series.length);
+}
+function trendCard(c, plants) {
+  const W = 360, H = 150, L = 34, R = 10, T = 10, B = 22;
+  const all = c.series.flatMap(s => s.pts);
+  // Zeitachse: von der ersten Messung (mindestens eine Woche zurück) bis heute
+  const today = midnight(new Date()).getTime();
+  const x0 = Math.min(midnight(all.reduce((a, p) => p.ts < a ? p.ts : a, all[0].ts)).getTime(), today - 6 * DAY_MS), x1 = today + DAY_MS;
+  const days = Math.round((x1 - x0) / DAY_MS);
+  // Zielbereich je Tag (Phase der ersten Pflanze); gleiche Bereiche hintereinander ergeben ein Band
+  const bands = [];
+  for (let i = 0; i < days; i++) {
+    const day = new Date(x0 + i * DAY_MS + DAY_MS / 2), b = c.band(c.stageAt(c.series[0].p, endOfDay(day)));
+    const last = bands.at(-1);
+    if (!b) continue;
+    if (last && last.to === i && last.b[0] === b[0] && last.b[1] === b[1]) last.to = i + 1; else bands.push({ from: i, to: i + 1, b });
+  }
+  const vals = [...all.map(p => p.v), ...bands.flatMap(b => b.b)];
+  let lo = Math.min(...vals), hi = Math.max(...vals);
+  if (hi - lo < 1e-9) { lo -= .5; hi += .5; }
+  const step = niceStep(hi - lo, 3);
+  lo = Math.floor((lo + 1e-9) / step) * step; hi = Math.ceil((hi - 1e-9) / step) * step;
+  const x = (t) => L + (W - L - R) * (t - x0) / (x1 - x0);
+  const y = (v) => T + (H - B - T) * (1 - (v - lo) / (hi - lo));
+  let g = '';
+  for (let v = lo; v <= hi + 1e-9; v += step) g += `<line class="grid" x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${fmtAxis(v)}</text>`;
+  g += bands.map(b => `<rect class="tband" x="${x(x0 + b.from * DAY_MS)}" y="${y(b.b[1])}" width="${x(x0 + b.to * DAY_MS) - x(x0 + b.from * DAY_MS)}" height="${y(b.b[0]) - y(b.b[1])}"/>`).join('');
+  const day = (t) => { const d = new Date(t); return `${d.getDate()}.${d.getMonth() + 1}.`; };
+  g += `<text x="${L}" y="${H - 6}">${day(x0)}</text>${days > 12 ? `<text x="${(L + W - R) / 2}" y="${H - 6}" text-anchor="middle">${day(x0 + Math.round(days / 2) * DAY_MS)}</text>` : ''}<text x="${W - R}" y="${H - 6}" text-anchor="end">heute</text>`;
+  const sel = ui.trendSel?.startsWith(c.id + ':') ? ui.trendSel : null;
+  let dots = '', hits = '', picked = null;
+  c.series.forEach((s, si) => {
+    const P = s.pts.map(p => [x(new Date(p.ts).getTime()), y(p.v)]);
+    if (P.length > 1) g += `<polyline class="tline" ${plants.length > 1 ? `style="stroke:${plantColor(s.p)}"` : ''} points="${P.map(q => q.map(n => n.toFixed(1)).join(',')).join(' ')}"/>`;
+    s.pts.forEach((p, i) => {
+      const key = `${c.id}:${si}:${i}`, on = sel === key;
+      if (on) picked = { p, s };
+      dots += `<circle class="tdot ${p.rate ?? 'none'} ${on ? 'on' : ''}" cx="${P[i][0].toFixed(1)}" cy="${P[i][1].toFixed(1)}" r="${on ? 5.5 : 3.6}"/>`;
+      hits += `<circle class="hit" data-pt="${key}" cx="${P[i][0].toFixed(1)}" cy="${P[i][1].toFixed(1)}" r="15"/>`;
+    });
+  });
+  // Ablesung: gewählter Punkt, sonst die letzte Messung
+  const shown = picked ?? (() => { const s = c.series.reduce((a, b) => b.pts.at(-1).ts > a.pts.at(-1).ts ? b : a); return { p: s.pts.at(-1), s }; })();
+  const target = c.band(c.stageAt(shown.s.p, shown.p.ts));
+  const verdict = shown.p.rate === 'ok' ? '<b class="good">passt</b>' : shown.p.rate ? `<b class="warn">${shown.p.rate === 'low' ? 'zu niedrig' : 'zu hoch'}</b>` : '';
+  const readout = `${picked ? '' : 'Zuletzt: '}${plants.length > 1 ? esc(shown.s.p.name) + ' ' : ''}<b>${c.fmt(shown.p.v)}${c.unit ? ' ' + c.unit : ''}</b> am ${fmtDay(shown.p.ts)}${verdict ? ', ' + verdict : ''}${shown.p.extra ? ` (${shown.p.extra})` : ''}${target ? `. Ziel ${c.fmt(target[0])}–${c.fmt(target[1])}` : ''}`;
+  return `<div class="card"><h3 class="card-t">${c.title}${c.unit ? `<small>${c.unit}</small>` : ''}</h3>
+    <svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Verlauf ${c.title}">${g}${dots}${hits}</svg><div class="readout">${readout}</div></div>`;
+}
+
+function chart() {
+  const plants = activePlants();
+  const entries = runEntries();
+  const trends = trendCharts(plants, entries);
+  const trendHtml = trends.length
+    ? `<h2 class="title2">Messwerte</h2><div class="legend out"><span class="k-ok"><i></i>im Ziel</span><span class="k-off"><i></i>außerhalb</span><span class="k-band"><i></i>Zielbereich der Phase</span></div>${trends.map(c => trendCard(c, plants)).join('')}`
+    : `<p class="hint flat">Verläufe für VPD, Licht, pH und EC erscheinen hier, sobald du sie im Pflanzencheck misst.</p>`;
 
   // Meilensteine je Pflanze
   const rows = plants.map(p => ({ p, ph: phases(p, entries) })).filter(r => r.ph.length);
@@ -440,8 +579,9 @@ function chart() {
     <div class="hero slim">${phaseStrip(ph)}</div>
     ${ph.map(x => `<div class="field"><span class="lbl"><span class="tile" style="--t:${PHASES[x.kind].color}">${icon(PHASES[x.kind].icon)}</span>${KINDS[x.kind]}</span><span class="val">${fmtDay(x.start)}<small>${x.current ? `seit ${x.days} ${x.days === 1 ? 'Tag' : 'Tagen'}` : `${x.days} ${x.days === 1 ? 'Tag' : 'Tage'} lang`}</small></span></div>`).join('')}</div>`).join('');
 
-  return `${header('Grafik', 'Liter pro Woche')}
-    <div class="card"><svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Gießmenge pro Woche">${grid}${bars}</svg>${legend}<div class="readout">${readout}</div></div>
+  return `${header('Grafik')}
+    ${waterCard(plants, entries)}
+    ${trendHtml}
     ${tl ? `<h2 class="title2">Phasen</h2>${tl}` : ''}`;
 }
 
@@ -533,13 +673,13 @@ function openSheet(type, entry = null) {
     const lc = [...runEntries()].sort(byTsDesc).find(e => e.type === 'climate')?.data;
     const t = d.temp ?? lc?.temp ?? 24, h = d.rh ?? lc?.rh ?? 60;
     body = `<div class="group"><div class="field col wheel-field"><div class="wheels">${wheelCol('temp', 'Temperatur', t, { min: 10, max: 40, step: 0.5, dec: 1, unit: '°C' })}${wheelCol('rh', 'Luftfeuchte', h, { min: 15, max: 95, step: 1, dec: 0, unit: '%' })}</div></div>
-      <div class="field"><span class="lbl">VPD</span><span class="total" id="vpd-live">${fmtKpa(vpd(t, h, leafOffset()))} kPa</span></div></div>
-      <p class="hint sheet-hint">Berechnet mit einem Blatt ${fmtNum(leafOffset())} °C kühler als die Luft (einstellbar unter Mehr). Üblich sind 0,4–0,8 kPa für Keimlinge, 0,8–1,2 in der Vegetation und 1,2–1,6 in der Blüte.</p>
+      <div class="field"><span class="lbl">VPD</span><span class="val" id="vpd-live">${vpdLiveHtml(t, h, sheetStage(null, entry))}</span></div></div>
+      <p class="hint sheet-hint">Berechnet mit einem Blatt ${fmtNum(leafOffset())} °C kühler als die Luft (einstellbar unter Mehr). Ziele je Phase: <span id="vpd-targets">${vpdTargets(sheetStage(null, entry)?.key)}</span>.</p>
       <details class="group" data-ppfd ${d.ppfd != null ? 'open' : ''}><summary>Licht gemessen (PPFD)</summary>
         <div class="field col wheel-field"><span class="lbl">PPFD in µmol/m²/s</span><div class="wheel" data-min="0" data-max="1500" data-step="25" data-unit="" aria-label="PPFD"><input type="hidden" name="ppfd" value="${d.ppfd ?? lastPpfd()}"></div></div>
         <button type="button" class="field pick-row" data-expand="sheet-hours" aria-expanded="false" aria-controls="x-sheet-hours"><span class="lbl">Lichtdauer</span><span class="val" id="v-sheet-hours">${fmtNum(sheetHours())} h${sheetHoursSet() ? '' : '<small>angenommen, tippen zum Ändern</small>'}</span></button>
         <div class="expand" id="x-sheet-hours"><div><div class="wheel" data-min="0" data-max="24" data-step="1" data-unit="h" aria-label="Lichtdauer"><input type="hidden" name="hours_set" value="${sheetHours()}"></div></div></div>
-        <div class="field"><span class="lbl">DLI</span><span class="total" id="dli-live">${fmtNum(dli(d.ppfd ?? lastPpfd(), sheetHours()))} mol/m²/Tag</span></div>
+        <div class="field"><span class="lbl">DLI</span><span class="val" id="dli-live">${dliLiveHtml(d.ppfd ?? lastPpfd(), sheetHours(), sheetStage(null, entry))}</span></div>
       </details>
       <p class="hint sheet-hint">PPFD in Höhe der Blattspitzen messen, z. B. mit einem PAR-Messgerät oder einer Licht-App. Änderst du hier die Lichtdauer, wird das auch als Umgebung-Eintrag gespeichert und gilt ab dann überall.</p>`;
   } else if (type === 'milestone') {
@@ -565,6 +705,36 @@ function closeSheet() { ui.sheet = null; document.body.classList.remove('sheet-o
 function selectedPlantIds(form) {
   const ids = [...form.querySelectorAll('input[name=plant]:checked')].map(i => i.value);
   return ids.length ? ids : activePlants().map(p => p.id);
+}
+// Klima-Fenster: Unterphase der ersten gewählten Pflanze zum eingetragenen Zeitpunkt (für die Bewertung der Live-Werte)
+function sheetStage(form, entry) {
+  const id = form ? selectedPlantIds(form)[0] : (entry?.plantIds[0] ?? activePlants()[0]?.id);
+  const p = S.plants.find(p => p.id === id);
+  if (!p) return null;
+  const ts = form?.ts.value || entry?.ts || localIso();
+  return stageFor(p, runEntries().filter(e => e.ts <= ts), new Date(ts));
+}
+// Zahl in der Farbe der Bewertung, darunter Urteil und Ziel der Unterphase
+const ratedHtml = (text, rate, target) => !rate ? `<b class="total">${text}</b>`
+  : `<b class="total${rate === 'ok' ? '' : ' warn'}">${text}</b><small>${rate === 'ok' ? 'passt' : rate === 'low' ? 'zu niedrig' : 'zu hoch'}, Ziel ${target}</small>`;
+const vpdLiveHtml = (t, h, stg) => { const v = vpd(t, h, leafOffset()); return ratedHtml(`${fmtKpa(v)} kPa`, vpdRating(v, stg?.key), stg && `${fmtKpa(stg.vpd[0])}–${fmtKpa(stg.vpd[1])}`); };
+const dliLiveHtml = (ppfd, h, stg) => { const d = dli(ppfd, h); return ratedHtml(`${fmtNum(d)} mol/m²/Tag`, dliRating(d, stg?.key), stg && `${stg.dli[0]}–${stg.dli[1]} für „${stg.label}“`); };
+// VPD-Ziele aller Unterphasen als Text, direkt aus den Werten, mit denen die App bewertet. Aufeinanderfolgende Unterphasen
+// mit gleichem Ziel stehen zusammen, die aktuelle ist hervorgehoben.
+function vpdTargets(current) {
+  const groups = [];
+  for (const [key, s] of Object.entries(STAGES)) {
+    const last = groups.at(-1);
+    if (last && last.vpd[0] === s.vpd[0] && last.vpd[1] === s.vpd[1]) { last.labels.push(s.label); last.keys.push(key); }
+    else groups.push({ vpd: s.vpd, labels: [s.label], keys: [key] });
+  }
+  return groups.map(g => {
+    const words = g.labels.map(l => l.split(' '));
+    // „Frühes Wachstum“ + „Spätes Wachstum“ -> „Frühes/Spätes Wachstum“
+    const name = g.labels.length > 1 && words.every(w => w.length === 2 && w[1] === words[0][1]) ? `${words.map(w => w[0]).join('/')} ${words[0][1]}` : g.labels.join('/');
+    const text = `${name} ${fmt1(g.vpd[0])}–${fmt1(g.vpd[1])}`;
+    return g.keys.includes(current) ? `<b>${text}</b>` : text;
+  }).join(', ') + ' kPa';
 }
 // Für das Klima-Fenster: letzte PPFD-Messung und Lichtdauer der ersten aktiven Pflanze
 const lastPpfd = () => [...runEntries()].sort(byTsDesc).find(e => e.type === 'climate' && e.data.ppfd != null)?.data.ppfd ?? 400;
@@ -767,16 +937,26 @@ async function importBackup(file) {
   if (!(await askSheet({ title: `Sicherung vom ${fmtDay(data.exportedAt)} importieren?`, message: 'Alle Daten, die jetzt in der App sind, werden durch die Sicherung ersetzt.', actions: [{ label: 'Importieren und ersetzen', value: true, role: 'destructive' }] }))) return;
   await dbClear('photos');
   for (const [id, url] of Object.entries(data.photos ?? {})) await dbPut('photos', id, await (await fetch(url)).blob());
-  S = data.state; await save(); location.reload();
+  S = data.state; await save();
+  await draft.clear(); // ein angefangener Check gehörte zu den alten Daten
+  location.reload();
 }
 
 // ---------- Ereignisse (eine Delegation für alles) ----------
 document.addEventListener('click', async (ev) => {
   if (isHapticTarget(ev.target)) return;
-  const t = ev.target.closest('[data-doctor],[data-check],[data-advice],[data-expand],[data-tab],[data-new],[data-entry],[data-close],[data-delete],[data-swipe-del],[data-fplant],[data-ftype],[data-week],[data-finish],[data-export],.scrim,.lightbox,img[data-photo]');
+  const t = ev.target.closest('[data-grp-toggle],[data-doctor],[data-check],[data-advice],[data-expand],[data-tab],[data-new],[data-entry],[data-close],[data-delete],[data-swipe-del],[data-fplant],[data-ftype],[data-week],[data-pt],[data-finish],[data-export],.scrim,.lightbox,img[data-photo]');
   if (!t) return;
   const d = t.dataset;
   if (d.tab || d.new || d.fplant || d.ftype || d.expand || d.advice) haptic();
+  if (d.grpToggle) {
+    // Pflanzencheck im Verlauf auf- oder zuklappen (ohne neu zu zeichnen, damit die Bewegung sichtbar bleibt)
+    const open = !ui.openChecks.has(d.grpToggle), g = t.closest('.grp');
+    if (open) ui.openChecks.add(d.grpToggle); else ui.openChecks.delete(d.grpToggle);
+    haptic();
+    g.classList.toggle('open', open); g.querySelector('.expand').classList.toggle('open', open); t.setAttribute('aria-expanded', String(open));
+    return;
+  }
   if (d.advice) { showAdvice(d.advice); return; }
   if (d.doctor != null) { if (!isCurrent()) { ui.runId = S.currentRunId; render(); } getDoctor().open(); return; }
   if (d.check != null) { if (!isCurrent()) { ui.runId = S.currentRunId; render(); } getCheck().start(); return; }
@@ -787,7 +967,7 @@ document.addEventListener('click', async (ev) => {
     wheel(box.querySelector('.wheel'));
     return;
   }
-  if (d.tab) { const same = ui.tab === d.tab; ui.tab = d.tab; ui.chartWeek = null; if (d.tab === 'home' || d.tab === 'more') ui.runId = S.currentRunId; render(); window.scrollTo({ top: 0, behavior: same ? 'smooth' : 'instant' }); $(`.tab[data-tab="${d.tab}"]`)?.classList.add('pop'); }
+  if (d.tab) { const same = ui.tab === d.tab; ui.tab = d.tab; ui.chartWeek = null; ui.trendSel = null; if (d.tab === 'home' || d.tab === 'more') ui.runId = S.currentRunId; render(); window.scrollTo({ top: 0, behavior: same ? 'smooth' : 'instant' }); $(`.tab[data-tab="${d.tab}"]`)?.classList.add('pop'); }
   else if (d.new) { if (!isCurrent()) { ui.runId = S.currentRunId; render(); } openSheet(d.new); }
   else if (d.entry) { if (!isCurrent()) return toast('Archivierte Durchgänge sind nur lesbar'); const e = S.entries.find(e => e.id === d.entry); openSheet(e.type, e); }
   else if (t.matches('[data-close],.scrim')) closeSheet();
@@ -795,7 +975,8 @@ document.addEventListener('click', async (ev) => {
   else if (d.swipeDel) { const e = S.entries.find(e => e.id === d.swipeDel); if (e) deleteEntry(e, t.closest('.swipe')); }
   else if (d.fplant) { ui.filterPlant = ui.filterPlant === d.fplant ? null : d.fplant; render(); }
   else if (d.ftype) { ui.filterType = ui.filterType === d.ftype ? null : d.ftype; render(); }
-  else if (d.week) { ui.chartWeek = ui.chartWeek === +d.week ? null : +d.week; render(); }
+  else if (d.week) { haptic(); ui.chartWeek = ui.chartWeek === +d.week ? null : +d.week; render(); }
+  else if (d.pt) { haptic(); ui.trendSel = ui.trendSel === d.pt ? null : d.pt; render(); }
   else if (d.finish != null) finishRun();
   else if (d.export != null) exportBackup();
   else if (t.matches('.lightbox')) t.remove();
@@ -825,10 +1006,13 @@ document.addEventListener('input', (ev) => {
     clearTimeout(startSaveTimer); startSaveTimer = setTimeout(save, 400);
     return;
   }
-  if (form && (t.name === 'temp' || t.name === 'rh')) $('#vpd-live').textContent = `${fmtKpa(vpd(+form.temp.value, +form.rh.value, leafOffset()))} kPa`;
-  if (form && (t.name === 'ppfd' || t.name === 'hours_set')) {
+  // Klima-Fenster: Live-Werte neu bewerten (auch wenn Pflanze oder Zeitpunkt geändert werden, denn davon hängt die Unterphase ab)
+  const climate = form && ui.sheet?.type === 'climate', who = t.name === 'plant' || t.name === 'ts';
+  if (climate && (t.name === 'temp' || t.name === 'rh' || who)) $('#vpd-live').innerHTML = vpdLiveHtml(+form.temp.value, +form.rh.value, sheetStage(form));
+  if (climate && who) $('#vpd-targets').innerHTML = vpdTargets(sheetStage(form)?.key);
+  if (climate && (t.name === 'ppfd' || t.name === 'hours_set' || who)) {
     const h = +form.hours_set.value;
-    $('#dli-live').textContent = `${fmtNum(dli(+form.ppfd.value, h))} mol/m²/Tag`;
+    $('#dli-live').innerHTML = dliLiveHtml(+form.ppfd.value, h, sheetStage(form));
     if (t.name === 'hours_set' && t.closest('.wheel')?.dataset.live) $('#v-sheet-hours').textContent = `${fmtNum(h)} h`;
   }
   if (t.dataset.settingWheel && t.closest('.wheel')?.dataset.live) {
@@ -863,6 +1047,23 @@ const onScroll = () => document.body.classList.toggle('scrolled', window.scrollY
 window.addEventListener('scroll', onScroll, { passive: true });
 
 // ---------- Pflanzencheck ----------
+// Zwischenstand eines laufenden Checks: eigener Schlüssel neben dem Hauptstand, damit er einen Neustart der App übersteht.
+let draftMeta = null; // { savedAt }, solange ein angefangener Check gesichert ist (für den Hinweis auf der Startseite)
+// Der Stand wird bei jedem Schritt geschrieben, das (große) Foto getrennt und nur, wenn es sich ändert.
+// Alles hier ist Komfort: Scheitert das Sichern, läuft der Check trotzdem weiter.
+const draft = {
+  load: async () => {
+    try {
+      const d = await dbGet('state', 'checkDraft');
+      if (!d) return null;
+      d.st.photo = await dbGet('state', 'checkDraftPhoto').catch(() => null) ?? null;
+      return d;
+    } catch { return null; }
+  },
+  save: (d) => { draftMeta = { savedAt: d.savedAt }; return dbPut('state', 'checkDraft', d).catch(() => {}); },
+  photo: (file) => (file ? dbPut('state', 'checkDraftPhoto', file) : dbDel('state', 'checkDraftPhoto')).catch(() => {}),
+  clear: () => { draftMeta = null; return Promise.all([dbDel('state', 'checkDraft'), dbDel('state', 'checkDraftPhoto')]).catch(() => {}); },
+};
 const products = () => [...new Set(S.entries.flatMap(e => [e.data.feed?.product, e.type === 'feed' ? e.data.product : null]).filter(Boolean))];
 let check;
 const getCheck = () => check ??= createCheck({
@@ -871,7 +1072,7 @@ const getCheck = () => check ??= createCheck({
   currentEnv, phases, plantStatus, nextWater, lastWaterAmounts, vpd, vpdRating, vpdAdvice, dli, dliRating, dliAdvice,
   lightHours, leafOffset, stageFor, ecRating, phRating, PH_RANGE, lastDose, lastMeasure, lastPpfd, products, resizeImage, dbPut,
   openDoctor: (pre, extra) => getDoctor().open(pre, extra), diagContext, lightTableSheet,
-  afterClose: () => afterOverlayClose(), reportSaveError, dbDel,
+  afterClose: () => afterOverlayClose(), reportSaveError, dbDel, draft,
 });
 
 // ---------- Diagnose ----------
@@ -930,6 +1131,14 @@ const getDoctor = () => doctor ??= createDoctor({
   // Fotos ohne Eintrag (z. B. App geschlossen, bevor „Rückgängig“ abgelaufen war) aufräumen
   const used = new Set(S.entries.filter(e => e.type === 'photo').map(e => e.data.photoId));
   for (const id of await dbKeys('photos')) if (!used.has(id)) await dbDel('photos', id);
+  // Angefangener Pflanzencheck: wurde die App mittendrin beendet (jünger als 30 Minuten), geht es direkt weiter.
+  // Ältere oder bewusst zurückgestellte Checks werden beim nächsten Start des Checks angeboten.
+  const d = await draft.load();
+  if (d) {
+    const age = Date.now() - d.savedAt;
+    if (age > 12 * 3600e3 || d.runId !== S.currentRunId) draft.clear();
+    else { draftMeta = { savedAt: d.savedAt }; if (age < 30 * 60e3 && !d.later) getCheck().start({ resume: d }); else render(); }
+  }
   // Zurück aus dem Hintergrund oder Tageswechsel bei offener App: Anzeige auffrischen
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refreshIfStale(); });
   window.addEventListener('pageshow', refreshIfStale);

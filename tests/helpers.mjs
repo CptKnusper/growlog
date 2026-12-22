@@ -84,8 +84,24 @@ export async function openApp(browser, url, { seed = true, scheme = 'light', sw 
   page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
   await page.goto(url);
   await page.waitForSelector('#tabs .tab');
+  if (sw === 'allow') await waitControlled(page);   // erst wenn der Service Worker die Seite steuert, sonst lädt die App mitten im Test neu
   if (seed) { await page.evaluate(SEED); await page.reload(); await page.waitForSelector('article.plant .count'); }
   return { context, page, errors };
+}
+
+// Wartet, bis der Service Worker installiert ist und die Seite steuert. Beim ersten Start lädt die App dafür einmal
+// von selbst neu; hat der Service Worker die Seite verpasst (sie wurde gerade geladen), hilft ein weiterer Aufruf.
+export async function waitControlled(page) {
+  const deadline = Date.now() + 25_000;
+  for (let i = 1; Date.now() < deadline; i++) {
+    try {
+      await page.evaluate(() => navigator.serviceWorker.ready.then(() => null));
+      if (await page.evaluate(() => !!navigator.serviceWorker.controller)) break;
+      if (i % 6 === 0) await page.reload(); else await page.waitForTimeout(250);
+    } catch { await page.waitForLoadState('load').catch(() => {}); }   // die App hat gerade selbst neu geladen
+  }
+  await page.waitForSelector('#tabs .tab');
+  if (!(await page.evaluate(() => !!navigator.serviceWorker.controller))) throw new Error('Service Worker steuert die Seite nicht');
 }
 
 // Zahlenrad auf einen Wert stellen (durch Antippen der Zahl)

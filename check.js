@@ -1,21 +1,31 @@
 // Pflanzencheck: führt Frage für Frage durch alles, was die App erfasst, und speichert am Ende in einem Rutsch.
-import { haptic, toast, askSheet, wheel } from './fx.js';
+// Seltene Fragen sind zusammengelegt (Phase und Setup auf einem Bildschirm, Dünger und pH/EC als Zusatz beim Gießen,
+// Foto und Notiz gemeinsam), damit ein normaler Tag mit wenigen Tipps erledigt ist. Der Zwischenstand wird laufend
+// gesichert: Wird die App beendet oder neu geladen, lässt sich der Check fortsetzen.
+import { haptic, toast, askSheet, alertSheet, wheel } from './fx.js';
 import { ART, LEAF } from './art.js';
 import { SYMPTOMS, diagnose } from './diag.js';
 
 const NEXT_PHASE = { none: 'seed', seed: 'germ', germ: 'veg', veg: 'flower', flower: 'harvest', harvest: null };
 // Fortschrittsbalken: Hauptabschnitte
-const GROUPS = ['Phase', 'Gießen', 'Klima', 'Licht', 'Gesundheit', 'Setup', 'Foto', 'Notiz', 'Fertig'];
+const GROUPS = ['Änderungen', 'Gießen', 'Messen', 'Gesundheit', 'Foto und Notiz', 'Fertig'];
 const STEPS = {
-  plants: 0, phase: 0, water: 1, amount: 1, feed: 1, feedform: 1, measure: 1, measureform: 1,
-  climate: 2, climateform: 2, light: 3, lightform: 3, health: 4, healthpick: 4, env: 5, photo: 6, note: 7, summary: 8,
+  plants: 0, phase: 0, changes: 0, water: 1, amount: 1, feedform: 1, measureform: 1,
+  sense: 2, climateform: 2, lightform: 2, health: 3, healthpick: 3, extras: 4, summary: 5,
 };
+// Überschrift über der Frage, wo der Abschnittsname nicht passt
+const KICKER = { plants: 'Pflanzen', phase: 'Phase' };
+// Antworten, die einen weiteren Schritt einschalten: Der wird dann (wieder) gezeigt, auch wenn er schon einmal da war
+const OPENS = { watered: 'amount', feedOn: 'feedform', measureOn: 'measureform', climateOn: 'climateform', lightOn: 'lightform', healthOn: 'healthpick' };
+const DRAFT_V = 1; // Aufbau des gesicherten Zwischenstands; bei Änderungen erhöhen, ältere werden verworfen
 // Schadbilder haben einen eigenen Schritt, hier nur Beobachtungen zum Wachstum
 const NOTE_CHIPS = ['Neue Triebe', 'Gut gewachsen', 'Erste Blütenansätze', 'Getoppt', 'Umgetopft', 'Blätter entfernt'];
+const DRAFT_MAX_AGE = 12 * 3600e3; // älter: nicht mehr anbieten („gerade gegossen“ stimmt dann nicht mehr)
 
 export function createCheck(A) {
   let st = null; // Zustand des laufenden Checks
   let root = null;
+  let starting = false;
 
   const plant0 = () => A.S().plants.find(p => p.id === st.plantIds[0]);
   const curPhase = () => A.phases(plant0(), A.runEntries()).at(-1) ?? null;
@@ -28,37 +38,57 @@ export function createCheck(A) {
   const wheelHtml = (name, label, val, { min, max, step, dec = 0, unit = '' }) =>
     `<div class="wheel-col">${label ? `<span>${label}</span>` : ''}<div class="wheel" data-min="${min}" data-max="${max}" data-step="${step}" data-dec="${dec}" data-unit="${unit}" aria-label="${label || name}"><input type="hidden" name="${name}" value="${val}"></div></div>`;
   const val = (name) => { const el = root.querySelector(`[name="${name}"]`); return el ? parseFloat(String(el.value).replace(',', '.')) : null; };
-  const li = (t) => `<li>${t}</li>`;
 
   // ---------- Reihenfolge ----------
   function order() {
     const s = [];
     if (A.activePlants().length > 1) s.push('plants');
-    if (NEXT_PHASE[curPhase()?.kind ?? 'none']) s.push('phase');
-    s.push('water');
-    if (st.watered) s.push('amount', 'feed', ...(st.feedOn ? ['feedform'] : []), 'measure', ...(st.measureOn ? ['measureform'] : []));
-    s.push('climate', ...(st.climateOn ? ['climateform'] : []));
-    s.push('light', ...(st.lightOn ? ['lightform'] : []));
+    if (!curPhase()) s.push('phase');                    // noch keine Phase: erst fragen, wie weit die Pflanze ist
+    s.push('changes', 'water');
+    if (st.watered) s.push('amount', ...(st.feedOn ? ['feedform'] : []), ...(st.measureOn ? ['measureform'] : []));
+    s.push('sense', ...(st.climateOn ? ['climateform'] : []), ...(st.lightOn ? ['lightform'] : []));
     s.push('health', ...(st.healthOn ? ['healthpick'] : []));
-    s.push('env', 'photo', 'note', 'summary');
+    s.push('extras', 'summary');
     return s;
   }
-  const nextOf = (id) => { const o = order(); return o[o.indexOf(id) + 1] ?? 'summary'; };
 
   // ---------- Öffnen / Schließen ----------
-  function start() {
-    const S = A.S(), entries = A.runEntries();
-    const plants = A.activePlants();
+  function fresh() {
+    const entries = A.runEntries();
     const last = A.lastWaterAmounts(entries) ?? { top: 1, bottom: 0 };
-    st = {
-      plantIds: plants.map(p => p.id), ts: A.localIso(),
+    return {
+      plantIds: A.activePlants().map(p => p.id), ts: A.localIso(),
       watered: null, water: { top: last.top, bottom: last.bottom },
       feedOn: false, feed: { product: '', dose: A.lastDose() },
       measureOn: false, measure: { ph: A.lastMeasure('ph', 6.2), ec: A.lastMeasure('ec', 1.2) },
       climateOn: false, climate: lastClimate(entries),
       lightOn: false, ppfd: A.lastPpfd(), healthOn: false, symptoms: [],
-      env: {}, milestone: null, photo: null, photoUrl: null, note: '', step: null, hist: [], back: false, toSummary: false,
+      env: {}, milestone: null, photo: null, photoUrl: null, note: '', step: null, hist: [], seen: [], back: false, resumed: false,
     };
+  }
+  // resume: gesicherter Zwischenstand, der ohne Nachfrage fortgesetzt wird (direkt nach einem Neustart der App)
+  async function start({ resume = null } = {}) {
+    if (st || starting) return;
+    starting = true;
+    let draft;
+    try {
+      draft = resume ?? await A.draft.load();
+      if (draft && (draft.v !== DRAFT_V || Date.now() - draft.savedAt > DRAFT_MAX_AGE || draft.runId !== A.S().currentRunId)) { A.draft.clear(); draft = null; }
+      if (draft && !resume) {
+        const pick = await askSheet({ title: 'Angefangenen Check fortsetzen?', message: `Du hast um ${new Date(draft.savedAt).toLocaleTimeString('de-AT', { hour: '2-digit', minute: '2-digit' })} Uhr einen Check begonnen und noch nicht gespeichert.`,
+          actions: [{ label: 'Fortsetzen', value: 'resume', bold: true }, { label: 'Neu beginnen', value: 'new', role: 'destructive' }] });
+        if (!pick) return;
+        if (pick === 'new') { A.draft.clear(); draft = null; }
+      }
+    } finally { starting = false; }
+    if (st) return;
+    st = fresh();
+    if (draft) {
+      const active = new Set(A.activePlants().map(p => p.id));
+      Object.assign(st, draft.st, { photoUrl: draft.st.photo ? URL.createObjectURL(draft.st.photo) : null, back: false, resumed: true });
+      st.plantIds = st.plantIds.filter(id => active.has(id));
+      if (!st.plantIds.length) st.plantIds = [...active];
+    }
     if (!root) {
       root = document.createElement('div');
       root.className = 'ck';
@@ -67,10 +97,14 @@ export function createCheck(A) {
       root.addEventListener('click', onClick);
       root.addEventListener('input', onInput);
       root.addEventListener('change', onChange);
+      // App geht in den Hintergrund (z. B. zur Mess-App) oder wird beendet: aktuellen Schritt übernehmen und Zwischenstand sichern
+      const stash = () => { if (st) { collect(); persist(); } };
+      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') stash(); });
+      window.addEventListener('pagehide', stash);
     }
     document.body.classList.add('ck-open');
     haptic('light');
-    go(order()[0], true);
+    go(draft && order().includes(st.step) ? st.step : order()[0], true);
     requestAnimationFrame(() => root.classList.add('in'));
   }
   function lastClimate(entries) {
@@ -85,9 +119,24 @@ export function createCheck(A) {
     A.afterClose?.();
   }
   const dirty = () => st && (st.watered || st.climateOn || st.lightOn || st.symptoms.length || Object.keys(st.env).length || st.milestone || st.photo || st.note);
+  // Zwischenstand sichern (nur wenn schon etwas eingetragen ist)
+  // later: bewusst zurückgestellt („Später fortsetzen“), dann nicht von selbst wieder öffnen
+  function persist(later = false) {
+    if (!st) return;
+    if (!dirty()) { A.draft.clear(); return; }
+    const { photoUrl, back, photo, ...keep } = st; // das Foto wird getrennt gesichert, sobald es gewählt wird
+    return A.draft.save({ v: DRAFT_V, savedAt: Date.now(), runId: A.S().currentRunId, later, st: keep });
+  }
   async function cancel() {
-    if (dirty() && !(await askSheet({ title: 'Check abbrechen?', message: 'Deine Angaben aus diesem Check werden verworfen.', actions: [{ label: 'Verwerfen', value: true, role: 'destructive' }], cancel: 'Weiter prüfen' }))) return;
+    if (dirty()) {
+      collect();
+      const pick = await askSheet({ title: 'Check abbrechen?', message: 'Du kannst ihn später fortsetzen oder deine Angaben verwerfen.',
+        actions: [{ label: 'Später fortsetzen', value: 'keep', bold: true }, { label: 'Angaben verwerfen', value: 'drop', role: 'destructive' }], cancel: 'Zurück zum Check' });
+      if (!pick) return;
+      if (pick === 'keep') await persist(true); else await A.draft.clear();
+    } else await A.draft.clear();
     close();
+    A.render();
   }
 
   // ---------- Schritte ----------
@@ -95,50 +144,72 @@ export function createCheck(A) {
     if (!first && !st.back) st.hist.push(st.step);
     st.back = false;
     st.step = id;
+    if (!st.seen.includes(id)) st.seen.push(id);
     const v = VIEWS[id]();
     const g = STEPS[id];
-    // Bild für Fragen ohne Eingabefeld; Mehrere-Pflanzen-Schritt bekommt es über den Chips
-    if (id === 'plants') v.body = `<div class="ck-art small">${ART.plants}</div>` + v.body;
+    // Bild für Fragen ohne Eingabefeld; bei den Auswahl-Schritten am Anfang steht es klein über der Auswahl
+    if (id === 'plants' || id === 'changes') v.body = `<div class="ck-art small">${ART[id === 'plants' ? 'plants' : 'phase']}</div>` + v.body;
     root.innerHTML = `
       <div class="ck-top">
         <button type="button" class="ck-link" data-ck="cancel">Abbrechen</button>
         <span class="ck-title">Pflanzencheck</span>
         <button type="button" class="ck-link" data-ck="back" ${st.hist.length ? '' : 'hidden'}>Zurück</button>
       </div>
-      <div class="ck-prog" aria-label="Schritt ${g + 1} von ${GROUPS.length}: ${GROUPS[g]}">${GROUPS.map((n, i) => `<i class="${i < g ? 'done' : i === g ? 'on' : ''}"></i>`).join('')}</div>
+      <div class="ck-prog" role="img" aria-label="Schritt ${g + 1} von ${GROUPS.length}: ${GROUPS[g]}">${GROUPS.map((n, i) => `<i class="${i < g ? 'done' : i === g ? 'on' : ''}"></i>`).join('')}</div>
       <div class="ck-body ${first ? '' : dir > 0 ? 'from-right' : 'from-left'}">
-        <p class="ck-kicker">${GROUPS[g]}</p>
+        <p class="ck-kicker">${KICKER[id] ?? GROUPS[g]}</p>
         <h2 class="ck-q">${v.q}</h2>
         ${v.ctx ? `<p class="ck-ctx">${v.ctx}</p>` : ''}
-        ${v.body ? `<div class="ck-area">${v.body}</div>` : ''}
+        ${v.body ? `<div class="ck-area ${v.center ? 'center' : ''}">${v.body}</div>` : ''}
         ${!v.body && ART[id] ? `<div class="ck-art">${ART[id]}</div>` : ''}
       </div>
       <div class="ck-foot">${v.foot}</div>`;
     root.querySelectorAll('.wheel').forEach(wheel);
     root.querySelector('.ck-body').scrollTop = 0;
     v.after?.();
+    persist();
   }
   function next() {
     collect();
-    const n = st.toSummary && st.step !== 'summary' && !['water', 'feed', 'measure', 'climate', 'light', 'health'].includes(st.step) ? 'summary' : nextOf(st.step);
-    if (n === 'summary') st.toSummary = false;
+    const o = order(), after = o.slice(o.indexOf(st.step) + 1);
+    // War die Übersicht schon da (Zeile zum Ändern angetippt oder zurückgegangen), kommen nur noch Schritte,
+    // die noch nicht gezeigt wurden (z. B. das Dünger-Formular nach „Mit Dünger“), danach geht es zurück zur Übersicht.
+    const n = (st.seen.includes('summary') ? after.find(id => !st.seen.includes(id)) : after[0]) ?? 'summary';
+    // Nichts eingetragen und nichts Wichtiges zu melden: ohne Übersicht abschließen
+    if (n === 'summary' && !summaryItems().length && !evaluate().some(x => !x.minor && x.level !== 'ok')) return finishEmpty();
     go(n);
   }
   function back() {
     collect();
-    const prev = st.hist.pop();
-    if (!prev) return;
+    const o = order();
+    let prev;
+    do { prev = st.hist.pop(); } while (prev && !o.includes(prev)); // Schritte überspringen, die es inzwischen nicht mehr gibt
     st.back = true;
+    if (!prev) return go(st.step, true);
     go(prev, false, -1);
   }
+  // Ein eben eingeschalteter Schritt wird gezeigt, auch wenn er früher schon einmal da war
+  const reopen = (k) => { if (st[k]) st.seen = st.seen.filter(id => id !== OPENS[k]); };
+  async function finishEmpty() {
+    const S = A.S(); S.lastCheck = A.localIso();
+    try { await A.save(); } catch { return; }
+    await A.draft.clear();
+    close(); A.render();
+    toast('Check abgeschlossen. Keine neuen Einträge.');
+  }
+  // Dünger angetippt, aber kein Produkt eingetragen: unter einem allgemeinen Namen speichern statt die Dosis zu verwerfen
+  const feedName = () => st.feed.product || 'Dünger';
   const yesNo = (yes, no) => `<button type="button" class="btn" data-ck-ans="yes">${yes}</button><button type="button" class="btn secondary" data-ck-ans="no">${no}</button>`;
   const nextBtn = (label = 'Weiter') => `<button type="button" class="btn" data-ck="next">${label}</button>`;
   const skipBtn = (label = 'Überspringen') => `<button type="button" class="btn plain" data-ck="next">${label}</button>`;
   const symFoot = () => st.symptoms.length ? nextBtn() : skipBtn('Doch nichts, weiter');
+  const senseFoot = () => nextBtn(st.climateOn || st.lightOn ? 'Weiter' : 'Nichts gemessen, weiter');
+  const changesFoot = () => nextBtn(Object.keys(st.env).length || st.milestone ? 'Weiter' : 'Nichts geändert, weiter');
+  const toggleChip = (k, label, ic) => `<button type="button" class="chip ${st[k] ? 'on' : ''}" data-ck="toggle" data-k="${k}" aria-pressed="${!!st[k]}">${A.icon(ic)}${label}</button>`;
 
   // Werte des aktuellen Schritts übernehmen
   function collect() {
-    if (!st) return;
+    if (!st || !root) return;
     switch (st.step) {
       case 'plants': st.plantIds = [...root.querySelectorAll('input[name=ckplant]:checked')].map(i => i.value); if (!st.plantIds.length) st.plantIds = A.activePlants().map(p => p.id); break;
       case 'amount': st.water = { top: val('top'), bottom: val('bottom') }; break;
@@ -151,13 +222,14 @@ export function createCheck(A) {
         if (w?.dataset.live) setEnv('hours', val('hours'));
         break;
       }
-      case 'env':
+      case 'changes':
         root.querySelectorAll('[data-env]').forEach(inp => {
           const k = inp.dataset.env, live = inp.closest('.wheel')?.dataset.live || inp.dataset.touched;
-          if (live && inp.value !== '') setEnv(k, parseFloat(String(inp.value).replace(',', '.')));
+          const num = parseFloat(String(inp.value).replace(',', '.'));
+          if (live && Number.isFinite(num)) setEnv(k, num);
         });
         break;
-      case 'note': st.note = root.querySelector('[name=note]').value.trim(); break;
+      case 'extras': st.note = root.querySelector('[name=note]').value.trim(); break;
     }
   }
   function setEnv(k, v) {
@@ -170,6 +242,33 @@ export function createCheck(A) {
       body: `<div class="chips ck-chips">${A.activePlants().map(p => `<label class="chip"><input type="checkbox" name="ckplant" value="${p.id}" ${st.plantIds.includes(p.id) ? 'checked' : ''}><span class="dot" style="--pc:${A.plantColor(p)}"></span>${A.esc(p.name)}</label>`).join('')}</div>`,
       foot: nextBtn(),
     }),
+    // Nur solange noch keine Phase eingetragen ist
+    phase: () => {
+      const ph = A.PHASES.seed;
+      return {
+        q: 'Wie weit ist die Pflanze?',
+        ctx: 'Noch keine Phase eingetragen. Ab dem ersten Meilenstein zählt die App die Tage.',
+        body: st.milestone ? `<p class="ck-note ok">Wird gespeichert: ${A.KINDS[st.milestone]}</p>` : '',
+        foot: `<button type="button" class="btn" data-ck-ans="yes">${A.icon(ph.icon)} ${A.KINDS.seed}</button><button type="button" class="btn secondary" data-ck-ans="no">Später</button>`,
+      };
+    },
+    // Phase und Setup auf einem Bildschirm: beides ändert sich selten
+    changes: () => {
+      const cur = curPhase(), nx = cur ? NEXT_PHASE[cur.kind] : null;
+      const env = { ...envNow(), ...st.env };
+      const phaseRow = cur && nx ? `<button type="button" class="ck-line pick ${st.milestone ? 'changed' : ''}" data-ck="phase"><span>${A.icon(A.PHASES[st.milestone ?? cur.kind].icon)} Phase</span><b>${st.milestone ? `Neu: ${A.KINDS[st.milestone]}` : `${A.PHASES[cur.kind].label}, Tag ${cur.days}`}</b></button>` : '';
+      const rows = Object.entries(A.PARAMS).map(([k, p]) => {
+        const w = A.WHEELS[k], v = env[k];
+        const assumed = v == null && k === 'hours' ? hoursNow() : null; // nicht eingetragen: die App rechnet mit 18 h bzw. 12 h in der Blüte
+        const shown = v != null ? `${A.fmtNum(v)} ${p.unit}` : assumed != null ? `${A.fmtNum(assumed)} ${p.unit} (angenommen)` : '–';
+        const editor = w
+          ? `<div class="wheels one">${wheelHtml(`env-${k}`, '', v ?? assumed ?? w.start, { min: w.min, max: w.max, step: w.step, unit: p.unit })}</div>`
+          : `<label class="ck-field"><span>Neuer Wert in ${p.unit}</span><input type="number" inputmode="decimal" step="any" value="${v ?? ''}" data-env="${k}"></label>`;
+        return `<button type="button" class="ck-line pick ${st.env[k] != null ? 'changed' : ''}" data-ck="env" data-k="${k}"><span>${A.icon(p.icon)} ${p.label}</span><b id="ck-env-${k}">${shown}</b></button>
+          <div class="expand" id="ck-x-${k}"><div>${editor.replace(`name="env-${k}"`, `name="env-${k}" data-env="${k}"`)}</div></div>`;
+      }).join('');
+      return { q: 'Hat sich etwas geändert?', ctx: 'Tippe auf eine Zeile, um sie zu ändern.', body: `<div class="ck-card list">${phaseRow}${rows}</div>`, foot: changesFoot() };
+    },
     water: () => {
       const s = A.plantStatus(plant0(), A.runEntries());
       const nw = A.nextWater(plant0(), A.runEntries(), curPhase()?.start);
@@ -181,27 +280,35 @@ export function createCheck(A) {
         foot: yesNo(`${A.icon('droplet')} Ja, gerade gegossen`, 'Nein, heute nicht'),
       };
     },
+    // Dünger und pH/EC sind die Ausnahme: als Zusatz zum Antippen statt als eigene Ja/Nein-Fragen
     amount: () => ({
       q: 'Wie viel hast du gegossen?',
       body: `<div class="ck-card"><div class="wheels">${wheelHtml('top', 'Von oben', st.water.top.toFixed(1), { min: 0, max: Math.max(5, Math.ceil(st.water.top)), step: 0.1, dec: 1, unit: 'l' })}${wheelHtml('bottom', 'Von unten', st.water.bottom.toFixed(1), { min: 0, max: Math.max(5, Math.ceil(st.water.bottom)), step: 0.1, dec: 1, unit: 'l' })}</div>
-        <div class="ck-line"><span>Gesamt</span><b class="total" id="ck-total">${A.fmtL(st.water.top + st.water.bottom)}</b></div></div>`,
+        <div class="ck-line"><span>Gesamt</span><b class="total" id="ck-total">${A.fmtL(st.water.top + st.water.bottom)}</b></div></div>
+        <p class="ck-sub">Zusätzlich eintragen</p><div class="chips ck-chips">${toggleChip('feedOn', 'Mit Dünger', 'flask')}${toggleChip('measureOn', 'pH und EC gemessen', 'tube')}</div>`,
       foot: nextBtn(),
     }),
-    // Meist ohne Dünger gegossen, daher ist „Nein“ die Hauptaktion
-    feed: () => ({ q: 'War Dünger im Wasser?', foot: `<button type="button" class="btn" data-ck-ans="no">${A.icon('droplet')} Nein, nur Wasser</button><button type="button" class="btn secondary" data-ck-ans="yes">${A.icon('flask')} Ja, mit Dünger</button>` }),
     feedform: () => ({
       q: 'Welcher Dünger, wie viel?',
       body: `<div class="ck-card"><label class="ck-field"><span>Produkt</span><input name="product" list="ck-products" value="${A.esc(st.feed.product)}" placeholder="Name" autocomplete="off"></label><datalist id="ck-products">${A.products().map(p => `<option value="${A.esc(p)}">`).join('')}</datalist>
         <div class="wheels one">${wheelHtml('dose', 'Dosis', st.feed.dose, { min: 0, max: Math.max(10, Math.ceil(st.feed.dose)), step: 0.5, dec: 1, unit: 'ml/l' })}</div></div>`,
       foot: nextBtn(),
     }),
-    measure: () => ({ q: 'Hast du pH und EC gemessen?', ctx: 'Optional. Hilft später, Probleme mit der Nährstoffaufnahme zu erkennen.', foot: yesNo(`${A.icon('tube')} Ja, eintragen`, 'Nein') }),
     measureform: () => ({
       q: 'pH und EC',
       body: `<div class="ck-card"><div class="wheels">${wheelHtml('ph', 'pH', st.measure.ph, { min: 4, max: 8.5, step: 0.1, dec: 1 })}${wheelHtml('ec', 'EC (mS/cm)', st.measure.ec, { min: 0, max: 4, step: 0.1, dec: 1 })}</div></div>`,
       foot: nextBtn(),
     }),
-    climate: () => ({ q: 'Hast du Temperatur und Luftfeuchte gemessen?', ctx: 'Daraus berechnet die App den VPD und sagt dir, ob er zur Phase passt.', foot: yesNo(`${A.icon('thermo')} Ja, eintragen`, 'Nein, nicht gemessen') }),
+    // Klima und Licht in einer Frage: antippen, was gemessen wurde
+    sense: () => {
+      const card = (k, art, label, sub) => `<button type="button" class="dx-card ck-sense ${st[k] ? 'on' : ''}" data-ck="sense" data-k="${k}" aria-pressed="${!!st[k]}"><span class="dx-tick" aria-hidden="true">${A.icon('check')}</span>${art}<b>${label}</b><small>${sub}</small></button>`;
+      return {
+        q: 'Hast du etwas gemessen?',
+        ctx: 'Tippe an, was du gemessen hast. Die App berechnet daraus VPD und DLI und sagt dir, ob sie zur Phase passen.',
+        body: `<div class="dx-grid">${card('climateOn', ART.climate, 'Klima', 'Temperatur und Luftfeuchte')}${card('lightOn', ART.light, 'Licht', 'PPFD an den Blattspitzen')}</div>`,
+        foot: senseFoot(), center: true,
+      };
+    },
     climateform: () => ({
       q: 'Wie ist das Klima?',
       body: `<div class="ck-card"><div class="wheels">${wheelHtml('temp', 'Temperatur', st.climate.temp, { min: 10, max: 40, step: 0.5, dec: 1, unit: '°C' })}${wheelHtml('rh', 'Luftfeuchte', st.climate.rh, { min: 15, max: 95, step: 1, unit: '%' })}</div>
@@ -209,7 +316,6 @@ export function createCheck(A) {
       foot: nextBtn(),
       after: () => vpdLive(st.climate.temp, st.climate.rh),
     }),
-    light: () => ({ q: 'Hast du das Licht gemessen (PPFD)?', ctx: 'Mit PPFD und Lichtdauer berechnet die App den DLI, die Lichtmenge pro Tag.', foot: yesNo(`${A.icon('zap')} Ja, eintragen`, 'Nein, nicht gemessen') }),
     lightform: () => ({
       q: 'Wie viel Licht kommt an?',
       body: `<div class="ck-card"><div class="wheels one">${wheelHtml('ppfd', 'PPFD in µmol/m²/s', st.ppfd, { min: 0, max: 1500, step: 25 })}</div>
@@ -231,40 +337,16 @@ export function createCheck(A) {
       body: `<div class="dx-grid">${SYMPTOMS.map(x => `<button type="button" class="dx-card ${st.symptoms.includes(x.id) ? 'on' : ''}" data-ck="sym" data-id="${x.id}" aria-pressed="${st.symptoms.includes(x.id)}"><span class="dx-tick" aria-hidden="true">${A.icon('check')}</span>${LEAF[x.id]}<b>${x.label}</b><small>${x.sub}</small></button>`).join('')}</div>`,
       foot: symFoot(),
     }),
-    env: () => {
-      const env = { ...envNow(), ...st.env };
-      const rows = Object.entries(A.PARAMS).map(([k, p]) => {
-        const w = A.WHEELS[k], v = env[k];
-        const shown = v != null ? `${A.fmtNum(v)} ${p.unit}` : '–';
-        const editor = w
-          ? `<div class="wheels one">${wheelHtml(`env-${k}`, '', v ?? w.start, { min: w.min, max: w.max, step: w.step, unit: p.unit })}</div>`
-          : `<label class="ck-field"><span>Neuer Wert in ${p.unit}</span><input type="number" inputmode="decimal" step="any" value="${v ?? ''}" data-env="${k}"></label>`;
-        return `<button type="button" class="ck-line pick ${st.env[k] != null ? 'changed' : ''}" data-ck="env" data-k="${k}"><span>${A.icon(p.icon)} ${p.label}</span><b id="ck-env-${k}">${shown}</b></button>
-          <div class="expand" id="ck-x-${k}"><div>${editor.replace(`name="env-${k}"`, `name="env-${k}" data-env="${k}"`)}</div></div>`;
-      }).join('');
-      return { q: 'Hast du am Setup etwas verändert?', ctx: 'Tippe auf einen Wert, um ihn zu ändern. Sonst einfach weiter.', body: `<div class="ck-card list">${rows}</div>`, foot: nextBtn(Object.keys(st.env).length ? 'Weiter' : 'Nichts geändert, weiter') };
-    },
-    phase: () => {
-      const cur = curPhase(), nx = NEXT_PHASE[cur?.kind ?? 'none'];
-      const ph = A.PHASES[nx];
-      return {
-        q: cur ? 'Hat eine neue Phase begonnen?' : 'Wie weit ist die Pflanze?',
-        ctx: cur ? `${A.esc(plant0().name)} ist am ${cur.days}. ${A.PHASES[cur.kind].day}.` : 'Noch keine Phase eingetragen. Ab dem ersten Meilenstein zählt die App die Tage.',
-        body: st.milestone ? `<p class="ck-note ok">Wird gespeichert: ${A.KINDS[st.milestone]}</p>` : '',
-        foot: `<button type="button" class="btn" data-ck-ans="no">${cur ? `Nein, weiter ${A.PHASES[cur.kind].label}` : 'Später'}</button><button type="button" class="btn secondary phase-yes" data-ck-ans="yes" style="--pc:${ph.color}">${A.icon(ph.icon)} Ja: ${A.KINDS[nx]}</button>`,
-      };
-    },
-    photo: () => ({
+    // Foto und Notiz gemeinsam, beides freiwillig
+    extras: () => ({
       q: 'Möchtest du ein Foto machen?',
-      ctx: 'Fotos zeigen dir später, wie sich die Pflanze entwickelt hat.',
-      body: `<label class="file ck-photo">${st.photoUrl ? `<img src="${st.photoUrl}" alt="">Anderes Foto wählen` : `<span class="ck-art">${ART.photo}</span>Foto aufnehmen oder auswählen`}<input type="file" name="ckphoto" accept="image/*"></label>`,
-      foot: st.photo ? nextBtn() : skipBtn(),
-    }),
-    note: () => ({
-      q: 'Möchtest du noch etwas notieren?',
-      body: `<div class="chips ck-chips">${NOTE_CHIPS.map(c => `<button type="button" class="chip" data-ck="chip">${c}</button>`).join('')}</div>
-        <div class="ck-card"><textarea name="note" rows="4" placeholder="Notiz (optional)">${A.esc(st.note)}</textarea></div>`,
-      foot: st.note ? nextBtn() : skipBtn(),
+      ctx: 'Oder etwas notieren? Beides ist freiwillig.',
+      body: `${st.photoUrl
+        ? `<div class="ck-card ck-shot"><img src="${st.photoUrl}" alt="Gewähltes Foto"><div class="ck-shot-acts"><label class="btn tinted">Anderes Foto<input type="file" name="ckphoto" accept="image/*"></label><button type="button" class="btn plain" data-ck="nophoto">Entfernen</button></div></div>`
+        : `<label class="file ck-photo"><span class="ck-art">${ART.photo}</span>Foto aufnehmen oder auswählen<input type="file" name="ckphoto" accept="image/*"></label>`}
+        <div class="chips ck-chips">${NOTE_CHIPS.map(c => `<button type="button" class="chip" data-ck="chip">${c}</button>`).join('')}</div>
+        <div class="ck-card"><textarea name="note" rows="3" placeholder="Notiz (optional)">${A.esc(st.note)}</textarea></div>`,
+      foot: nextBtn(), center: true,
     }),
     summary: () => {
       const items = summaryItems();
@@ -273,7 +355,7 @@ export function createCheck(A) {
         + (st.healthOn && st.symptoms.length ? `<button type="button" class="btn tinted" data-ck="doctor">${A.icon('stethoscope')} Alle Ursachen und Schritte ansehen</button>` : '');
       return {
         q: items.length ? 'Passt alles?' : 'Nichts zu speichern',
-        ctx: items.length ? 'Unten siehst du, was gut läuft und was du verbessern kannst. Tippe auf eine Zeile, um sie zu ändern.' : 'Du hast in diesem Check nichts eingetragen.',
+        ctx: items.length ? 'Unten siehst du, was gut läuft und was du verbessern kannst. Tippe auf eine Zeile, um sie zu ändern.' : 'Du hast in diesem Check nichts eingetragen. Das ist trotzdem aufgefallen:',
         body: (items.length ? `<p class="ck-sub">Deine Angaben</p><div class="ck-card list">${items.map(i => `<button type="button" class="ck-line pick" data-ck="edit" data-to="${i.step}"><span>${A.icon(i.icon)} ${i.label}</span><b>${i.value}</b></button>`).join('')}</div>` : '') + evHtml,
         foot: items.length ? `<button type="button" class="btn" data-ck="save">${A.icon('check')} Check speichern</button>` : `<button type="button" class="btn" data-ck="close">Fertig</button>`,
       };
@@ -284,16 +366,16 @@ export function createCheck(A) {
     const out = [];
     if (st.watered) {
       const w = st.water;
-      out.push({ step: 'amount', icon: 'droplet', label: 'Gegossen', value: `${A.fmtL(w.top + w.bottom)}${st.feedOn && st.feed.product ? `, ${A.esc(st.feed.product)} ${A.fmtNum(st.feed.dose)} ml/l` : ''}` });
+      out.push({ step: 'amount', icon: 'droplet', label: 'Gegossen', value: `${A.fmtL(w.top + w.bottom)}${st.feedOn ? `, ${A.esc(feedName())} ${A.fmtNum(st.feed.dose)} ml/l` : ''}` });
       if (st.measureOn) out.push({ step: 'measureform', icon: 'tube', label: 'pH / EC', value: `pH ${A.fmtNum(st.measure.ph)}, EC ${A.fmtNum(st.measure.ec)}` });
     }
     if (st.climateOn) out.push({ step: 'climateform', icon: 'thermo', label: 'Klima', value: `${A.fmtNum(st.climate.temp)} °C, ${A.fmtNum(st.climate.rh)} %` });
     if (st.lightOn) out.push({ step: 'lightform', icon: 'zap', label: 'Licht', value: `PPFD ${A.fmtNum(st.ppfd)}` });
     if (st.healthOn && st.symptoms.length) out.push({ step: 'healthpick', icon: 'stethoscope', label: 'Schadbild', value: A.esc(st.symptoms.length === 1 ? SYMPTOMS.find(x => x.id === st.symptoms[0]).label : `${st.symptoms.length} Auffälligkeiten`) });
-    for (const [k, v] of Object.entries(st.env)) out.push({ step: 'env', icon: A.PARAMS[k].icon, label: A.PARAMS[k].label, value: `${A.fmtNum(v)} ${A.PARAMS[k].unit}` });
-    if (st.milestone) out.push({ step: 'phase', icon: A.PHASES[st.milestone].icon, label: 'Phase', value: A.KINDS[st.milestone] });
-    if (st.photo) out.push({ step: 'photo', icon: 'camera', label: 'Foto', value: '1 Foto' });
-    if (st.note) out.push({ step: 'note', icon: 'pencil', label: 'Notiz', value: A.esc(st.note.length > 24 ? st.note.slice(0, 24) + '…' : st.note) });
+    for (const [k, v] of Object.entries(st.env)) out.push({ step: 'changes', icon: A.PARAMS[k].icon, label: A.PARAMS[k].label, value: `${A.fmtNum(v)} ${A.PARAMS[k].unit}` });
+    if (st.milestone) out.push({ step: curPhase() ? 'changes' : 'phase', icon: A.PHASES[st.milestone].icon, label: 'Phase', value: A.KINDS[st.milestone] });
+    if (st.photo) out.push({ step: 'extras', icon: 'camera', label: 'Foto', value: '1 Foto' });
+    if (st.note) out.push({ step: 'extras', icon: 'pencil', label: 'Notiz', value: A.esc(st.note.length > 24 ? st.note.slice(0, 24) + '…' : st.note) });
     return out;
   }
 
@@ -367,7 +449,7 @@ export function createCheck(A) {
     }
     // Unterphase und was als Nächstes kommt
     if (stg?.next && stg.next.inDays <= 3 && (stg.next.dli[0] !== stg.dli[0] || stg.next.vpd[0] !== stg.vpd[0])) out.push({ level: 'info', title: `${stg.next.inDays <= 1 ? 'Ab morgen' : `In ${stg.next.inDays} Tagen`}: ${stg.next.label}`, text: `Dann gelten höhere Ziele: DLI ${stg.next.dli[0]}–${stg.next.dli[1]}, VPD ${A.fmtKpa(stg.next.vpd[0])}–${A.fmtKpa(stg.next.vpd[1])} kPa. Steigere das Licht langsam.` });
-    if (!st.climateOn && !st.lightOn) out.push({ level: 'info', title: 'Mehr Bewertung möglich', text: 'Wenn du beim nächsten Check Klima oder Licht misst, kann die App VPD und DLI für dich prüfen.' });
+    if (!st.climateOn && !st.lightOn) out.push({ level: 'info', minor: true, title: 'Mehr Bewertung möglich', text: 'Wenn du beim nächsten Check Klima oder Licht misst, kann die App VPD und DLI für dich prüfen.' });
     // Warnungen zuerst
     return out.sort((a, b) => ({ warn: 0, info: 1, ok: 2 }[a.level] - { warn: 0, info: 1, ok: 2 }[b.level]));
   }
@@ -375,7 +457,8 @@ export function createCheck(A) {
   // ---------- Live-Bewertung ----------
   function vpdLive(t, h) {
     const v = A.vpd(t, h, A.leafOffset()), stg = stage(), rate = A.vpdRating(v, stg?.key);
-    root.querySelector('#ck-vpd').textContent = `${A.fmtKpa(v)} kPa`;
+    const out = root.querySelector('#ck-vpd');
+    out.textContent = `${A.fmtKpa(v)} kPa`; out.classList.toggle('warn', !!rate && rate !== 'ok');
     const note = root.querySelector('#ck-vpd-note');
     if (!rate) { note.innerHTML = ''; return; }
     if (rate === 'ok') { note.className = 'ck-note ok'; note.innerHTML = `${A.icon('check')} Passt zu „${stg.label}“ (Tag ${stg.day}).`; return; }
@@ -385,7 +468,8 @@ export function createCheck(A) {
   }
   function dliLive(ppfd, hours) {
     const d = A.dli(ppfd, hours), stg = stage(), rate = A.dliRating(d, stg?.key);
-    root.querySelector('#ck-dli').textContent = `${A.fmtNum(d)} mol/m²/Tag`;
+    const out = root.querySelector('#ck-dli');
+    out.textContent = `${A.fmtNum(d)} mol/m²/Tag`; out.classList.toggle('warn', !!rate && rate !== 'ok');
     const note = root.querySelector('#ck-dli-note');
     if (!rate) { note.innerHTML = ''; return; }
     if (rate === 'ok') { note.className = 'ck-note ok'; note.innerHTML = `${A.icon('check')} Passt zu „${stg.label}“ (Tag ${stg.day}).`; return; }
@@ -400,6 +484,20 @@ export function createCheck(A) {
     const open = !box.classList.contains('open');
     root.querySelectorAll('.expand.open').forEach(x => x.classList.remove('open'));
     box.classList.toggle('open', open);
+    // Reicht der Platz nicht (kleines Display, große Schrift), das aufgeklappte Rad ins Bild holen
+    if (open) setTimeout(() => { if (box.isConnected && box.classList.contains('open')) box.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, 320);
+  }
+  const setFoot = (html) => { root.querySelector('.ck-foot').innerHTML = html; };
+  // Neue Phase wählen oder die Wahl zurücknehmen
+  async function pickPhase() {
+    const cur = curPhase(), nx = NEXT_PHASE[cur.kind];
+    collect();
+    const pick = st.milestone
+      ? await askSheet({ title: `Neue Phase: ${A.KINDS[st.milestone]}`, message: 'Wird mit diesem Check gespeichert und gilt ab heute.', actions: [{ label: `Doch nicht, weiter ${A.PHASES[cur.kind].label}`, value: 'undo' }], cancel: 'So lassen' })
+      : await askSheet({ title: 'Hat eine neue Phase begonnen?', message: `${plant0().name} ist am ${cur.days}. ${A.PHASES[cur.kind].day}. Die neue Phase gilt ab heute, auch für die Zielwerte.`, actions: [{ label: A.KINDS[nx], value: 'set', bold: true }], cancel: `Nein, weiter ${A.PHASES[cur.kind].label}` });
+    if (!st || !pick) return;
+    st.milestone = pick === 'set' ? nx : null;
+    st.back = true; go('changes', true);
   }
   function onClick(e) {
     const ans = e.target.closest('[data-ck-ans]');
@@ -407,13 +505,9 @@ export function createCheck(A) {
       haptic('light');
       const yes = ans.dataset.ckAns === 'yes';
       const s = st.step;
-      if (s === 'water') st.watered = yes;
-      if (s === 'feed') st.feedOn = yes;
-      if (s === 'measure') st.measureOn = yes;
-      if (s === 'climate') st.climateOn = yes;
-      if (s === 'light') st.lightOn = yes;
-      if (s === 'health') { st.healthOn = !yes; if (yes) st.symptoms = []; }
-      if (s === 'phase') st.milestone = yes ? NEXT_PHASE[curPhase()?.kind ?? 'none'] : null;
+      if (s === 'water') { st.watered = yes; reopen('watered'); }
+      if (s === 'health') { st.healthOn = !yes; if (yes) st.symptoms = []; reopen('healthOn'); }
+      if (s === 'phase') st.milestone = yes ? 'seed' : null;
       return next();
     }
     const b = e.target.closest('[data-ck]');
@@ -422,26 +516,42 @@ export function createCheck(A) {
     if (a === 'cancel') return cancel();
     if (a === 'back') { haptic('light'); return back(); }
     if (a === 'next') { haptic('light'); return next(); }
-    if (a === 'close') { const S = A.S(); S.lastCheck = A.localIso(); A.save(); close(); A.render(); toast('Check abgeschlossen'); return; }
+    if (a === 'close') return finishEmpty();
     if (a === 'save') return save();
     if (a === 'doctor') return A.openDoctor(st.symptoms, checkContext());
+    if (a === 'phase') { haptic('light'); return pickPhase(); }
     if (a === 'sym') {
       const id = b.dataset.id, on = !st.symptoms.includes(id);
       st.symptoms = on ? [...st.symptoms, id] : st.symptoms.filter(x => x !== id);
       b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on));
       haptic('light');
-      root.querySelector('.ck-foot').innerHTML = symFoot();
+      return setFoot(symFoot());
+    }
+    // Schalter: Zusätze beim Gießen (Dünger, pH/EC) und was gemessen wurde (Klima, Licht)
+    if (a === 'toggle' || a === 'sense') {
+      const k = b.dataset.k;
+      st[k] = !st[k]; reopen(k);
+      b.classList.toggle('on', st[k]); b.setAttribute('aria-pressed', String(st[k]));
+      haptic('light');
+      if (a === 'sense') setFoot(senseFoot());
       return;
     }
     if (a === 'lighttable') { haptic('light'); const w = root.querySelector('#ck-hours .wheel'); return A.lightTableSheet(stage(), w?.dataset.live ? val('hours') : hoursNow()); }
     if (a === 'hours') { haptic('light'); return toggle('#ck-hours'); }
     if (a === 'env') { haptic('light'); return toggle(`#ck-x-${b.dataset.k}`); }
-    if (a === 'edit') { haptic('light'); collect(); st.toSummary = true; return go(b.dataset.to, false, -1); }
+    if (a === 'edit') { haptic('light'); return go(b.dataset.to, false, -1); }
+    if (a === 'nophoto') {
+      collect();
+      if (st.photoUrl) URL.revokeObjectURL(st.photoUrl);
+      st.photo = null; st.photoUrl = null; haptic('light');
+      A.draft.photo(null);
+      st.back = true; return go('extras', true);
+    }
     if (a === 'chip') {
       const ta = root.querySelector('[name=note]');
       ta.value = ta.value ? `${ta.value.replace(/[\s.,]+$/, '')}, ${b.textContent}` : b.textContent;
       st.note = ta.value; haptic('light');
-      root.querySelector('.ck-foot').innerHTML = nextBtn();
+      
     }
   }
   function onInput(e) {
@@ -456,20 +566,23 @@ export function createCheck(A) {
     if (t.dataset.env) {
       if (!t.closest('.wheel')) t.dataset.touched = '1';
       const k = t.dataset.env, live = t.closest('.wheel')?.dataset.live || t.dataset.touched;
-      if (live) {
-        root.querySelector(`#ck-env-${k}`).textContent = `${A.fmtNum(parseFloat(String(t.value).replace(',', '.')))} ${A.PARAMS[k].unit}`;
+      const num = parseFloat(String(t.value).replace(',', '.'));
+      if (live && Number.isFinite(num)) {
+        root.querySelector(`#ck-env-${k}`).textContent = `${A.fmtNum(num)} ${A.PARAMS[k].unit}`;
         root.querySelector(`[data-k="${k}"]`).classList.add('changed');
-        root.querySelector('.ck-foot').innerHTML = nextBtn();
+        setFoot(nextBtn());
       }
     }
-    if (t.name === 'note') root.querySelector('.ck-foot').innerHTML = t.value.trim() ? nextBtn() : skipBtn();
+    if (t.name === 'note') { st.note = t.value.trim();  }
   }
   function onChange(e) {
     const t = e.target;
     if (t.name === 'ckphoto' && t.files[0]) {
+      collect();
       if (st.photoUrl) URL.revokeObjectURL(st.photoUrl);
       st.photo = t.files[0]; st.photoUrl = URL.createObjectURL(st.photo);
-      st.back = true; go('photo', true);
+      A.draft.photo(st.photo);
+      st.back = true; go('extras', true);
     }
   }
 
@@ -479,11 +592,31 @@ export function createCheck(A) {
     if (saving) return;
     saving = true;
     root.querySelector('[data-ck=save]')?.setAttribute('aria-busy', 'true');
-    try { await doSave(); } finally { saving = false; }
+    try { await doSave(); }
+    catch (err) { if (!err?.reported) A.reportSaveError(err, 'Der Check'); }
+    finally { saving = false; root?.querySelector('[data-ck=save]')?.removeAttribute('aria-busy'); }
   }
   async function doSave() {
-    const S = A.S(), ts = A.localIso(), runId = S.currentRunId, plantIds = st.plantIds, checkId = A.uid();
+    // 1) Was scheitern kann, kommt zuerst: Foto verkleinern und ablegen. Erst danach werden Einträge angelegt,
+    //    damit ein Fehler keine halben oder (beim zweiten Versuch) doppelten Einträge hinterlässt.
+    let photoId = null;
+    if (st.photo) {
+      let blob;
+      try { blob = await A.resizeImage(st.photo); }
+      catch {
+        haptic('warning');
+        await alertSheet('Foto nicht lesbar', 'Dieses Bild konnte nicht verarbeitet werden. Wähle ein anderes Foto oder entferne es, dann kannst du den Check speichern.');
+        if (st) go('extras', false, -1);
+        return;
+      }
+      photoId = A.uid();
+      try { await A.dbPut('photos', photoId, blob); } catch (err) { A.reportSaveError(err, 'Das Foto'); return; }
+    }
+    // 2) Einträge anlegen und speichern. Scheitert das Speichern, stellt A.save() den vorherigen Stand wieder her.
+    const S = A.S(), runId = S.currentRunId, plantIds = st.plantIds, checkId = A.uid();
+    const ts = st.resumed ? st.ts : A.localIso(); // fortgesetzter Check: Zeitpunkt des Beginns
     const entries = A.runEntries();
+    const diag = st.healthOn && st.symptoms.length ? diagResult() : null; // vor dem Anlegen berechnen (sonst zählt das neue Gießen mit)
     const add = (type, data, note = null) => S.entries.push({ id: A.uid(), runId, ts, plantIds: [...plantIds], type, data, note, checkId });
     let n = 0;
     for (const [k, to] of Object.entries(st.env)) {
@@ -491,7 +624,7 @@ export function createCheck(A) {
       add('env', { param: k, to, from }); n++;
     }
     if (st.watered) {
-      const data = { top: st.water.top || 0, bottom: st.water.bottom || 0, feed: st.feedOn && st.feed.product ? { product: st.feed.product, dose: st.feed.dose || 0 } : null };
+      const data = { top: st.water.top || 0, bottom: st.water.bottom || 0, feed: st.feedOn ? { product: feedName(), dose: st.feed.dose || 0 } : null };
       if (st.measureOn) { data.ph = st.measure.ph; data.ec = st.measure.ec; }
       add('water', data); n++;
     }
@@ -508,18 +641,16 @@ export function createCheck(A) {
       }
       add('milestone', { kind: st.milestone }); n++;
     }
-    if (st.photo) {
-      const photoId = A.uid();
-      await A.dbPut('photos', photoId, await A.resizeImage(st.photo));
-      add('photo', { photoId }); n++;
-    }
-    if (st.healthOn && st.symptoms.length) {
-      const r = diagResult(), lk = r.causes.filter(c => c.level === 'likely').map(c => c.title), mb = r.causes.filter(c => c.level === 'maybe').map(c => c.title);
+    if (photoId) { add('photo', { photoId }); n++; }
+    if (diag) {
+      const lk = diag.causes.filter(c => c.level === 'likely').map(c => c.title), mb = diag.causes.filter(c => c.level === 'maybe').map(c => c.title);
       add('note', { diagnosis: [...st.symptoms] }, `Schadbild: ${st.symptoms.map(id => SYMPTOMS.find(x => x.id === id).label).join(', ')}.` + (lk.length ? ` Wahrscheinlich: ${lk.join(', ')}.` : '') + (mb.length ? ` Möglich: ${mb.join(', ')}.` : '')); n++;
     }
     if (st.note) { add('note', {}, st.note); n++; }
     S.lastCheck = ts;
-    await A.save();
+    try { await A.save(); }
+    catch (err) { if (photoId) A.dbDel('photos', photoId).catch(() => {}); throw err; }
+    await A.draft.clear();
     haptic('success');
     close();
     A.render();

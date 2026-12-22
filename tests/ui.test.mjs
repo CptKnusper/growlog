@@ -49,7 +49,7 @@ test('Startseite mit Daten: Tageszahl, Status und keine Fehler', async (t) => {
 test('nächster Tag: Anzeige frischt sich beim Zurückkehren auf', async (t) => {
   const { page } = await open(t);
   await page.clock.install({ time: new Date() });
-  await page.reload(); await page.clock.runFor(1500);
+  await page.reload(); await page.waitForSelector('article.plant .count'); await page.clock.runFor(1500);
   assert.equal(await dayCount(page), '10');
   await page.clock.fastForward('26:00:00');               // App bleibt über Nacht offen
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
@@ -62,7 +62,7 @@ test('nächster Tag: Anzeige frischt sich beim Zurückkehren auf', async (t) => 
 test('nächster Tag bei offenem Eingabefenster: aufgefrischt wird erst nach dem Schließen', async (t) => {
   const { page } = await open(t);
   await page.clock.install({ time: new Date() });
-  await page.reload(); await page.clock.runFor(1500);
+  await page.reload(); await page.waitForSelector('article.plant .count'); await page.clock.runFor(1500);
   await page.evaluate(() => document.querySelector('[data-new=note]').click()); await page.clock.runFor(600);
   await page.fill('#sheet textarea[name=note]', 'angefangen');
   await page.clock.fastForward('26:00:00');
@@ -139,7 +139,6 @@ const bumpVersion = async (dir) => { const f = path.join(dir, 'sw.js'); const s 
 test('Update während eines offenen Eingabefensters: neu geladen wird erst nach dem Schließen', async (t) => {
   const { dir, srv } = await ownCopy(t);
   const { page } = await open(t, { sw: 'allow' }, srv.url);
-  await page.waitForFunction(() => !!navigator.serviceWorker.controller);
   let loads = 0; page.on('load', () => loads++);
   await page.evaluate(() => document.querySelector('[data-new=note]').click());
   await page.fill('#sheet textarea[name=note]', 'nicht verlieren');
@@ -159,7 +158,6 @@ test('Update während eines offenen Eingabefensters: neu geladen wird erst nach 
 test('schlechter Empfang: die App startet trotzdem schnell aus dem Cache', async (t) => {
   const { srv } = await ownCopy(t);
   const { page } = await open(t, { sw: 'allow' }, srv.url);
-  await page.waitForFunction(() => !!navigator.serviceWorker.controller);
   await page.goto('about:blank');
   srv.opts.delay = 8000;                                                               // jede Netzantwort braucht 8 s
   const t0 = Date.now();
@@ -205,3 +203,476 @@ test('Zeitpunkt lässt sich nicht in die Zukunft legen', async (t) => {
   assert.match(max, /^\d{4}-\d{2}-\d{2}T23:59$/);
 });
 
+
+// ---------- Startseite, Verlauf, Grafik ----------
+test('Startseite: Karte ist zusammengefasst, der Pflanzencheck-Knopf liegt im sichtbaren Bereich', async (t) => {
+  const { page, errors } = await open(t);
+  const rows = await cardRows(page);
+  assert.deepEqual(rows.map(r => r.split(' | ')[0]), ['Gießen', 'Klima', 'Licht', 'Umgebung']);
+  assert.match(rows[0], /in 2 Tagen \| zuletzt vor 4 Tagen · alle 6 Tage/);
+  assert.match(rows[3], /Lampe 40 %, 30 cm \| Topf 0,9 l/);
+  const box = await page.locator('[data-check]').first().boundingBox();
+  const tabs = await page.locator('#tabs').boundingBox();
+  assert.ok(box.y + box.height <= tabs.y, 'Knopf vollständig über der Tab-Leiste');
+  assert.equal(await page.locator('.fab.show').count(), 0, 'schwebender Knopf verdeckt nichts');
+  await page.click('article.plant [data-new=env]');                       // Zeile „Umgebung“ öffnet das Eingabefenster
+  await page.waitForSelector('body.sheet-open');
+  assert.deepEqual(errors, []);
+});
+
+test('Verlauf: Einträge eines Pflanzenchecks stehen in einer aufklappbaren Zeile', async (t) => {
+  const { page, errors } = await open(t);
+  await page.click('[data-tab=history]');
+  const head = page.locator('.grp-head');
+  assert.equal(await head.count(), 1);
+  assert.match(await head.innerText(), /Pflanzencheck\s+26,5 °C, 45 % · Foto · Notiz/);
+  assert.equal(await head.getAttribute('aria-expanded'), 'false');
+  await head.click();
+  assert.equal(await head.getAttribute('aria-expanded'), 'true');
+  assert.equal(await page.locator('.grp-items .row').count(), 3);
+  await page.locator('.grp-items .row', { hasText: 'Gut gewachsen' }).click();   // Eintrag in der Gruppe lässt sich öffnen
+  await page.waitForSelector('body.sheet-open');
+  await page.click('[data-close]');
+  await page.click('[data-ftype=note]');                                          // mit Filter: einzelne Einträge
+  assert.equal(await page.locator('.grp-head').count(), 0);
+  assert.equal(await page.locator('.feed .row').count(), 1);
+  assert.deepEqual(errors, []);
+});
+
+test('Grafik: Wochen sind antippbar, Messwerte haben Verläufe mit Zielbereich', async (t) => {
+  const { page, errors } = await open(t);
+  await page.click('[data-tab=chart]');
+  const titles = (await texts(page, '.card .card-t')).map(s => s.split(/\s/)[0]);
+  assert.deepEqual(titles, ['Gießmenge', 'VPD', 'Licht']);
+  await page.locator('.chart .hit[data-week="11"]').click({ force: true });
+  assert.match(await page.locator('.card .readout').first().innerText(), /^Woche ab /);
+  assert.match(await page.locator('.card .readout').nth(1).innerText(), /Zuletzt: 1,52 kPa .* zu hoch .*Ziel 0,80–1,00/);
+  await page.locator('.chart .hit[data-pt="vpd:0:0"]').click({ force: true });
+  assert.match(await page.locator('.card .readout').nth(1).innerText(), /^1,63 kPa/);
+  assert.ok(await page.locator('.chart .tband').count() >= 2);
+  assert.deepEqual(errors, []);
+});
+
+// ---------- Pflanzencheck ----------
+const C = '.ck:not(.dx)';
+const q = (page) => page.innerText(`${C} .ck-q`);
+const checkOpen = (page) => page.evaluate(() => document.body.classList.contains('ck-open'));
+// Tippt und wartet, bis die nächste Frage (oder das Ende) da ist
+async function tap(page, sel) {
+  const before = await checkOpen(page) ? await q(page).catch(() => '') : '';
+  await page.click(sel);
+  await page.waitForFunction((b) => !document.body.classList.contains('ck-open') || (document.querySelector('.ck:not(.dx) .ck-q')?.innerText ?? '') !== b, before).catch(() => {});
+}
+const startCheck = async (page) => { await page.evaluate(() => document.querySelector('[data-check]').click()); await page.waitForSelector(`${C}.in .ck-q`); };
+
+test('Pflanzencheck an einem Tag ohne Eintrag: 6 Tipps, nichts gespeichert außer dem Datum', async (t) => {
+  const { page, errors } = await open(t);
+  const n0 = (await readState(page)).entries.length;
+  await startCheck(page);                                             // 1
+  assert.equal(await q(page), 'Hat sich etwas geändert?');
+  await tap(page, `${C} [data-ck=next]`);                             // 2
+  assert.equal(await q(page), 'Hast du gegossen?');
+  await tap(page, `${C} [data-ck-ans=no]`);                           // 3
+  assert.equal(await q(page), 'Hast du etwas gemessen?');
+  await tap(page, `${C} [data-ck=next]`);                             // 4
+  assert.equal(await q(page), 'Sieht die Pflanze gesund aus?');
+  await tap(page, `${C} [data-ck-ans=yes]`);                          // 5
+  assert.equal(await q(page), 'Möchtest du ein Foto machen?');
+  await tap(page, `${C} [data-ck=next]`);                             // 6: nichts eingetragen, nichts zu melden -> fertig
+  assert.equal(await checkOpen(page), false);
+  const S = await readState(page);
+  assert.equal(S.entries.length, n0);
+  assert.equal(S.lastCheck.slice(0, 10), await page.evaluate(() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }));
+  assert.deepEqual(errors, []);
+});
+
+test('Pflanzencheck mit Gießen und Klima: 10 Tipps, Einträge gehören zusammen', async (t) => {
+  const { page, errors } = await open(t);
+  const n0 = (await readState(page)).entries.length;
+  await startCheck(page);                                             // 1
+  await tap(page, `${C} [data-ck=next]`);                             // 2 nichts geändert
+  await tap(page, `${C} [data-ck-ans=yes]`);                          // 3 gegossen
+  assert.equal(await q(page), 'Wie viel hast du gegossen?');
+  await tap(page, `${C} [data-ck=next]`);                             // 4 Menge wie zuletzt
+  await page.click(`${C} [data-ck=sense][data-k=climateOn]`);         // 5 Klima gemessen
+  await tap(page, `${C} [data-ck=next]`);                             // 6
+  assert.equal(await q(page), 'Wie ist das Klima?');
+  await tap(page, `${C} [data-ck=next]`);                             // 7
+  await tap(page, `${C} [data-ck-ans=yes]`);                          // 8 gesund
+  await tap(page, `${C} [data-ck=next]`);                             // 9 kein Foto, keine Notiz
+  assert.equal(await q(page), 'Passt alles?');
+  await tap(page, `${C} [data-ck=save]`);                             // 10
+  assert.equal(await checkOpen(page), false);
+  const added = (await readState(page)).entries.slice(n0);
+  assert.deepEqual(added.map(e => e.type).sort(), ['climate', 'water']);
+  assert.equal(new Set(added.map(e => e.checkId)).size, 1);
+  await page.click('[data-tab=history]');
+  assert.match(await page.locator('.grp-head').first().innerText(), /Pflanzencheck\s+0,2 l gegossen · 26,5 °C, 45 %/);
+  assert.deepEqual(errors, []);
+});
+
+test('Pflanzencheck: Dünger und pH/EC als Zusatz beim Gießen', async (t) => {
+  const { page } = await open(t);
+  await startCheck(page);
+  await tap(page, `${C} [data-ck=next]`);
+  await tap(page, `${C} [data-ck-ans=yes]`);
+  await page.click(`${C} [data-ck=toggle][data-k=feedOn]`);
+  await page.click(`${C} [data-ck=toggle][data-k=measureOn]`);
+  await tap(page, `${C} [data-ck=next]`);
+  assert.equal(await q(page), 'Welcher Dünger, wie viel?');
+  await page.fill(`${C} [name=product]`, 'Bio Grow');
+  await tap(page, `${C} [data-ck=next]`);
+  assert.equal(await q(page), 'pH und EC');
+  await wheelTo(page, C, 'ph', '6,5');
+  await tap(page, `${C} [data-ck=next]`);
+  await tap(page, `${C} [data-ck=next]`);                             // nichts gemessen (Klima/Licht)
+  await tap(page, `${C} [data-ck-ans=yes]`);
+  await tap(page, `${C} [data-ck=next]`);
+  await tap(page, `${C} [data-ck=save]`);
+  const w = (await readState(page)).entries.at(-1);
+  assert.equal(w.type, 'water');
+  assert.equal(w.data.feed.product, 'Bio Grow');
+  assert.equal(w.data.ph, 6.5);
+});
+
+test('Pflanzencheck: neue Phase im Schritt „Änderungen“', async (t) => {
+  const { page } = await open(t);
+  await startCheck(page);
+  await page.click(`${C} [data-ck=phase]`);
+  await page.waitForSelector('.dlg.in');
+  assert.match(await page.innerText('.dlg-head'), /Hat eine neue Phase begonnen\?/);
+  await page.click('.dlg .dlg-btn.bold');
+  await page.waitForFunction(() => /Neu: Blüte begonnen/.test(document.querySelector('.ck [data-ck=phase]')?.innerText ?? ''));
+  assert.equal((await page.innerText(`${C} .ck-foot`)).trim(), 'Weiter');
+  await tap(page, `${C} [data-ck=next]`);
+  await tap(page, `${C} [data-ck-ans=no]`);
+  await tap(page, `${C} [data-ck=next]`);
+  await tap(page, `${C} [data-ck-ans=yes]`);
+  await tap(page, `${C} [data-ck=next]`);
+  assert.match(await page.innerText(`${C} .ck-card.list`), /Phase\s+Blüte begonnen/);
+  await tap(page, `${C} [data-ck=save]`);
+  const S = await readState(page);
+  assert.equal(S.entries.at(-1).data.kind, 'flower');
+  await page.waitForFunction(() => /Blütetag/.test(document.querySelector('article.plant .hero')?.innerText ?? ''));
+});
+
+test('Pflanzencheck: schlaff und gerade gegossen ergibt in Auswertung und gespeicherter Notiz „Zu trocken“, nicht „Zu viel Wasser“', async (t) => {
+  const { page } = await open(t);
+  await startCheck(page);
+  await tap(page, `${C} [data-ck=next]`);
+  await tap(page, `${C} [data-ck-ans=yes]`);
+  await tap(page, `${C} [data-ck=next]`);
+  await page.click(`${C} [data-ck=sense][data-k=climateOn]`);
+  await tap(page, `${C} [data-ck=next]`);
+  await wheelTo(page, C, 'temp', '27,5'); await wheelTo(page, C, 'rh', '50');
+  await tap(page, `${C} [data-ck=next]`);
+  await tap(page, `${C} [data-ck-ans=no]`);
+  await page.click(`${C} [data-ck=sym][data-id=droop]`);
+  await tap(page, `${C} [data-ck=next]`);
+  await tap(page, `${C} [data-ck=next]`);
+  const ev = await page.innerText(`${C} .ck-eval`);
+  assert.match(ev, /Wahrscheinlich: Zu trocken/);
+  assert.doesNotMatch(ev, /Zu viel Wasser/);
+  await tap(page, `${C} [data-ck=save]`);
+  const note = (await readState(page)).entries.find(e => e.data?.diagnosis)?.note;
+  assert.match(note, /Wahrscheinlich: Zu trocken/);
+  assert.doesNotMatch(note, /(Wahrscheinlich|Möglich): [^.]*Zu viel Wasser/);
+});
+
+test('Pflanzencheck: Zwischenstand übersteht einen Neustart der App', async (t) => {
+  const { page } = await open(t);
+  await startCheck(page);
+  await tap(page, `${C} [data-ck=next]`);
+  await tap(page, `${C} [data-ck-ans=yes]`);
+  await wheelTo(page, C, 'top', '0,3');
+  await tap(page, `${C} [data-ck=next]`);
+  assert.equal(await q(page), 'Hast du etwas gemessen?');
+  await page.waitForTimeout(300);
+  await page.reload();                                                 // App wird beendet und neu gestartet
+  await page.waitForSelector(`${C}.in .ck-q`);
+  assert.equal(await q(page), 'Hast du etwas gemessen?', 'geht am selben Schritt weiter');
+  await tap(page, `${C} [data-ck=next]`);
+  await tap(page, `${C} [data-ck-ans=yes]`);
+  await tap(page, `${C} [data-ck=next]`);
+  assert.match(await page.innerText(`${C} .ck-card.list`), /Gegossen\s+0,4 l/);
+  await tap(page, `${C} [data-ck=save]`);
+  const S = await readState(page);
+  assert.equal(S.entries.at(-1).data.top, 0.3);
+  await page.reload(); await page.waitForSelector('article.plant .count');
+  assert.equal(await checkOpen(page), false, 'nach dem Speichern ist kein Zwischenstand mehr da');
+});
+
+test('Pflanzencheck: „Später fortsetzen“ bietet den Check beim nächsten Mal wieder an', async (t) => {
+  const { page } = await open(t);
+  await startCheck(page);
+  await tap(page, `${C} [data-ck=next]`);
+  await tap(page, `${C} [data-ck-ans=yes]`);
+  await page.click(`${C} [data-ck=cancel]`);
+  await page.waitForSelector('.dlg.in');
+  await page.locator('.dlg .dlg-btn', { hasText: 'Später fortsetzen' }).click();
+  await page.waitForFunction(() => !document.body.classList.contains('ck-open'));
+  assert.match(await page.innerText('.btn-note'), /Angefangener Check/);
+  await page.reload(); await page.waitForSelector('article.plant .count');
+  assert.equal(await checkOpen(page), false, 'öffnet sich nicht von selbst');
+  await page.evaluate(() => document.querySelector('[data-check]').click());
+  await page.waitForSelector('.dlg.in');
+  assert.match(await page.innerText('.dlg-head'), /Angefangenen Check fortsetzen\?/);
+  await page.locator('.dlg .dlg-btn', { hasText: 'Fortsetzen' }).click();
+  await page.waitForSelector(`${C}.in .ck-q`);
+  assert.equal(await q(page), 'Wie viel hast du gegossen?');
+});
+
+test('Pflanzencheck: Speichern scheitert (Speicher voll), danach genau einmal gespeichert', async (t) => {
+  const { page } = await open(t);
+  const n0 = (await readState(page)).entries.length;
+  await startCheck(page);
+  await tap(page, `${C} [data-ck=next]`);
+  await tap(page, `${C} [data-ck-ans=yes]`);
+  await tap(page, `${C} [data-ck=next]`);
+  await tap(page, `${C} [data-ck=next]`);
+  await tap(page, `${C} [data-ck-ans=yes]`);
+  await tap(page, `${C} [data-ck=next]`);
+  await page.evaluate(() => {
+    const put = IDBObjectStore.prototype.put; window.__full = true;
+    IDBObjectStore.prototype.put = function (...a) { if (window.__full && this.name === 'state' && a[1] === 'main') throw new DOMException('The quota has been exceeded.', 'QuotaExceededError'); return put.apply(this, a); };
+  });
+  await page.click(`${C} [data-ck=save]`);
+  await page.waitForSelector('.dlg.in');
+  assert.match(await page.innerText('.dlg-head'), /Nicht gespeichert/);
+  await page.click('.dlg .dlg-btn');
+  await page.waitForSelector('.dlg', { state: 'detached' });
+  assert.equal(await checkOpen(page), true, 'Check bleibt offen');
+  assert.equal(await page.getAttribute(`${C} [data-ck=save]`, 'aria-busy'), null, 'Knopf wieder benutzbar');
+  await page.evaluate(() => { window.__full = false; });
+  await tap(page, `${C} [data-ck=save]`);
+  assert.equal(await checkOpen(page), false);
+  assert.equal((await readState(page)).entries.length, n0 + 1, 'genau ein Gieß-Eintrag');
+});
+
+test('Pflanzencheck: unlesbares Foto wird gemeldet, nach dem Entfernen ohne Duplikate gespeichert', async (t) => {
+  const { page } = await open(t);
+  const n0 = (await readState(page)).entries.length;
+  await startCheck(page);
+  await tap(page, `${C} [data-ck=next]`);
+  await tap(page, `${C} [data-ck-ans=yes]`);
+  await tap(page, `${C} [data-ck=next]`);
+  await tap(page, `${C} [data-ck=next]`);
+  await tap(page, `${C} [data-ck-ans=yes]`);
+  await page.setInputFiles(`${C} input[name=ckphoto]`, { name: 'kaputt.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('kein bild') });
+  await page.waitForSelector(`${C} [data-ck=nophoto]`);
+  await tap(page, `${C} [data-ck=next]`);
+  await page.click(`${C} [data-ck=save]`);
+  await page.waitForSelector('.dlg.in');
+  assert.match(await page.innerText('.dlg-head'), /Foto nicht lesbar/);
+  await page.click('.dlg .dlg-btn');
+  await page.waitForFunction(() => document.querySelector('.ck:not(.dx) .ck-q')?.innerText === 'Möchtest du ein Foto machen?');
+  await page.click(`${C} [data-ck=nophoto]`);
+  await page.waitForSelector(`${C} [data-ck=nophoto]`, { state: 'detached' });
+  await tap(page, `${C} [data-ck=next]`);
+  await tap(page, `${C} [data-ck=save]`);
+  assert.equal(await checkOpen(page), false);
+  assert.equal((await readState(page)).entries.length, n0 + 1);
+});
+
+test('Update während eines offenen Pflanzenchecks: Eingaben bleiben, neu geladen wird nach dem Speichern', async (t) => {
+  const { dir, srv } = await ownCopy(t);
+  const { page } = await open(t, { sw: 'allow' }, srv.url);
+  let loads = 0; page.on('load', () => loads++);
+  await startCheck(page);
+  await tap(page, `${C} [data-ck=next]`);
+  await tap(page, `${C} [data-ck-ans=yes]`);
+  await bumpVersion(dir);
+  const v0 = await page.evaluate(() => caches.keys());
+  await page.evaluate(() => navigator.serviceWorker.getRegistration().then(r => r.update()));
+  await page.waitForFunction((old) => caches.keys().then(k => k.length === 1 && k[0] !== old), v0[0]);
+  await page.waitForTimeout(800);
+  assert.equal(loads, 0);
+  assert.equal(await q(page), 'Wie viel hast du gegossen?');
+  await tap(page, `${C} [data-ck=next]`);
+  await tap(page, `${C} [data-ck=next]`);
+  await tap(page, `${C} [data-ck-ans=yes]`);
+  await tap(page, `${C} [data-ck=next]`);
+  const loaded = page.waitForEvent('load');
+  await page.click(`${C} [data-ck=save]`);
+  await loaded;
+  await page.waitForSelector('article.plant .count');
+  assert.equal((await readState(page)).entries.at(-1).type, 'water');
+});
+
+// ---------- Klima-Fenster ----------
+test('Klima-Fenster bewertet VPD und DLI gleich wie Startseite und Check', async (t) => {
+  const { page, errors } = await open(t);
+  await page.evaluate(() => document.querySelector('[data-new=climate]').click());
+  await page.waitForSelector('body.sheet-open');
+  assert.match(await page.innerText('#vpd-live'), /1,52 kPa\s+zu hoch, Ziel 0,80–1,00/);
+  assert.equal(await page.locator('#vpd-live .total.warn').count(), 1, 'Wert außerhalb des Ziels ist nicht grün');
+  assert.match(await page.innerText('#sheet .sheet-hint'), /Sämling 0,4–0,8, Frühes\/Spätes Wachstum 0,8–1,0, Stretch 0,9–1,1, Hochblüte 1,1–1,3 kPa/);
+  assert.equal(await page.innerText('#vpd-targets b'), 'Frühes/Spätes Wachstum 0,8–1,0', 'aktuelle Phase hervorgehoben');
+  await wheelTo(page, '#sheet', 'rh', '62');
+  assert.match(await page.innerText('#vpd-live'), /0,93 kPa\s+passt, Ziel 0,80–1,00/);
+  assert.equal(await page.locator('#vpd-live .total.warn').count(), 0);
+  await page.click('#sheet details[data-ppfd] summary');
+  assert.match(await page.innerText('#dli-live'), /25,9 mol\/m²\/Tag\s+passt, Ziel 19–29 für „Frühes Wachstum“/);
+  assert.deepEqual(errors, []);
+});
+
+test('Pflanzencheck: nicht eingetragene Lichtdauer wird als angenommener Wert gezeigt und lässt sich setzen', async (t) => {
+  const { page } = await open(t);
+  await startCheck(page);
+  assert.match(await page.innerText(`${C} [data-ck=env][data-k=hours]`), /Lichtdauer\s+18 h \(angenommen\)/);
+  await page.click(`${C} [data-ck=env][data-k=hours]`);
+  await wheelTo(page, C, 'env-hours', '20');
+  assert.match(await page.innerText(`${C} [data-ck=env][data-k=hours]`), /Lichtdauer\s+20 h$/);
+  assert.equal((await page.innerText(`${C} .ck-foot`)).trim(), 'Weiter');
+  await tap(page, `${C} [data-ck=next]`);
+  await tap(page, `${C} [data-ck-ans=no]`);
+  await tap(page, `${C} [data-ck=next]`);
+  await tap(page, `${C} [data-ck-ans=yes]`);
+  await tap(page, `${C} [data-ck=next]`);
+  assert.match(await page.innerText(`${C} .ck-card.list`), /Lichtdauer\s+20 h/);
+  await tap(page, `${C} [data-ck=save]`);
+  const e = (await readState(page)).entries.at(-1);
+  assert.deepEqual([e.type, e.data.param, e.data.to], ['env', 'hours', 20]);
+});
+
+test('Pflanzencheck: Ändern aus der Übersicht zeigt nur neu Eingeschaltetes und kehrt zur Übersicht zurück', async (t) => {
+  const { page, errors } = await open(t);
+  await startCheck(page);
+  await tap(page, `${C} [data-ck=next]`);
+  await tap(page, `${C} [data-ck-ans=yes]`);
+  await tap(page, `${C} [data-ck=next]`);
+  await page.click(`${C} [data-ck=sense][data-k=climateOn]`);
+  await page.click(`${C} [data-ck=sense][data-k=lightOn]`);
+  await tap(page, `${C} [data-ck=next]`);
+  await tap(page, `${C} [data-ck=next]`);
+  assert.equal(await q(page), 'Wie viel Licht kommt an?');
+  await tap(page, `${C} [data-ck=next]`);
+  await tap(page, `${C} [data-ck-ans=yes]`);
+  await tap(page, `${C} [data-ck=next]`);
+  assert.equal(await q(page), 'Passt alles?');
+  // Klima ändern: direkt zurück zur Übersicht, nicht noch einmal durch das Licht
+  await tap(page, `${C} [data-ck=edit][data-to=climateform]`);
+  await wheelTo(page, C, 'rh', '62');
+  await tap(page, `${C} [data-ck=next]`);
+  assert.equal(await q(page), 'Passt alles?');
+  assert.match(await page.innerText(`${C} .ck-card.list`), /Klima\s+26,5 °C, 62 %/);
+  // Gießen ändern und Dünger einschalten: das Dünger-Formular kommt, danach wieder die Übersicht
+  await tap(page, `${C} [data-ck=edit][data-to=amount]`);
+  await page.click(`${C} [data-ck=toggle][data-k=feedOn]`);
+  await tap(page, `${C} [data-ck=next]`);
+  assert.equal(await q(page), 'Welcher Dünger, wie viel?');
+  await tap(page, `${C} [data-ck=next]`);                                  // ohne Produktnamen
+  assert.equal(await q(page), 'Passt alles?');
+  assert.match(await page.innerText(`${C} .ck-card.list`), /Gegossen\s+0,2 l, Dünger 2 ml\/l/);
+  // Dünger wieder ausschalten, dann zurück: der entfallene Schritt wird übersprungen
+  await tap(page, `${C} [data-ck=edit][data-to=amount]`);
+  await page.click(`${C} [data-ck=toggle][data-k=feedOn]`);
+  await tap(page, `${C} [data-ck=next]`);
+  assert.equal(await q(page), 'Passt alles?');
+  await tap(page, `${C} [data-ck=back]`);
+  assert.equal(await q(page), 'Wie viel hast du gegossen?');
+  await tap(page, `${C} [data-ck=back]`);
+  assert.equal(await q(page), 'Passt alles?');
+  await tap(page, `${C} [data-ck=back]`);
+  assert.equal(await q(page), 'Wie viel hast du gegossen?', 'das Dünger-Formular gibt es nicht mehr');
+  await tap(page, `${C} [data-ck=next]`);
+  // Doch etwas aufgefallen: von der Übersicht zurück zur Gesundheit, Auswahl kommt, danach Übersicht
+  for (let i = 0; i < 12 && await q(page) !== 'Sieht die Pflanze gesund aus?'; i++) await tap(page, `${C} [data-ck=back]`);
+  assert.equal(await q(page), 'Sieht die Pflanze gesund aus?');
+  await tap(page, `${C} [data-ck-ans=no]`);
+  assert.equal(await q(page), 'Was fällt dir auf?');
+  await page.click(`${C} [data-ck=sym][data-id=droop]`);
+  await tap(page, `${C} [data-ck=next]`);
+  assert.equal(await q(page), 'Passt alles?');
+  await tap(page, `${C} [data-ck=save]`);
+  const S = await readState(page);
+  const w = S.entries.findLast(e => e.type === 'water');
+  assert.equal(w.data.feed, null);
+  assert.equal(S.entries.findLast(e => e.type === 'climate').data.rh, 62);
+  assert.deepEqual(errors, []);
+});
+
+test('Pflanzencheck: doppelter Tipp auf den Knopf startet nur einen Check', async (t) => {
+  const { page, errors } = await open(t);
+  await page.evaluate(() => { const b = document.querySelector('[data-check]'); b.click(); b.click(); });
+  await page.waitForSelector(`${C}.in .ck-q`);
+  assert.equal(await page.locator('.ck:not(.dx)').count(), 1);
+  assert.equal(await q(page), 'Hat sich etwas geändert?');
+  assert.deepEqual(errors, []);
+});
+
+test('Pflanzencheck: auch das gewählte Foto übersteht einen Neustart und wird mitgespeichert', async (t) => {
+  const { page, errors } = await open(t);
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
+  await startCheck(page);
+  await tap(page, `${C} [data-ck=next]`);
+  await tap(page, `${C} [data-ck-ans=no]`);
+  await tap(page, `${C} [data-ck=next]`);
+  await tap(page, `${C} [data-ck-ans=yes]`);
+  await page.setInputFiles(`${C} input[name=ckphoto]`, { name: 'pflanze.png', mimeType: 'image/png', buffer: png });
+  await page.waitForSelector(`${C} .ck-shot img`);
+  await page.waitForTimeout(300);
+  await page.reload();
+  await page.waitForSelector(`${C}.in .ck-q`);
+  assert.equal(await q(page), 'Möchtest du ein Foto machen?');
+  assert.equal(await page.locator(`${C} .ck-shot img`).count(), 1, 'Vorschau ist wieder da');
+  await tap(page, `${C} [data-ck=next]`);
+  assert.match(await page.innerText(`${C} .ck-card.list`), /Foto\s+1 Foto/);
+  await tap(page, `${C} [data-ck=save]`);
+  const e = (await readState(page)).entries.at(-1);
+  assert.equal(e.type, 'photo');
+  const stored = await page.evaluate((id) => new Promise(res => {
+    const o = indexedDB.open('growlog');
+    o.onsuccess = () => {
+      const tx = o.result.transaction(['photos', 'state']);
+      const out = {};
+      tx.objectStore('photos').get(id).onsuccess = (ev) => { out.photo = ev.target.result?.size > 0; };
+      tx.objectStore('state').getAllKeys().onsuccess = (ev) => { out.keys = ev.target.result; };
+      tx.oncomplete = () => { o.result.close(); res(out); };
+    };
+  }), e.data.photoId);
+  assert.equal(stored.photo, true, 'Foto liegt in der Datenbank');
+  assert.deepEqual(stored.keys, ['main'], 'Zwischenstand und sein Foto sind aufgeräumt');
+  assert.deepEqual(errors, []);
+});
+
+test('Pflanzencheck: Werte des offenen Schritts werden gesichert, wenn die App in den Hintergrund geht', async (t) => {
+  const { page } = await open(t);
+  await startCheck(page);
+  await tap(page, `${C} [data-ck=next]`);
+  await tap(page, `${C} [data-ck-ans=yes]`);
+  await wheelTo(page, C, 'top', '0,4');                                  // Rad gedreht, noch nicht „Weiter“ getippt
+  await page.evaluate(() => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' }); document.dispatchEvent(new Event('visibilitychange')); });
+  await page.waitForTimeout(300);
+  await page.reload();                                                   // iOS hat die App im Hintergrund beendet
+  await page.waitForSelector(`${C}.in .ck-q`);
+  assert.equal(await q(page), 'Wie viel hast du gegossen?');
+  assert.equal(await page.inputValue(`${C} [name=top]`), '0.4');
+});
+
+test('Verbindung zur Datenbank verloren (iOS im Hintergrund): wird neu geöffnet, Speichern klappt ohne Meldung', async (t) => {
+  const { page, errors } = await open(t);
+  const n0 = (await readState(page)).entries.length;
+  // Die Verbindung der App verhält sich ab jetzt wie eine getrennte: jeder Zugriff darüber scheitert
+  await page.evaluate(() => {
+    const orig = IDBDatabase.prototype.transaction; let dead = null; window.__lost = 0;
+    IDBDatabase.prototype.transaction = function (...a) {
+      dead ??= this;
+      if (this === dead) { window.__lost++; throw new DOMException('The database connection is closing.', 'InvalidStateError'); }
+      return orig.apply(this, a);
+    };
+  });
+  await page.evaluate(() => document.querySelector('[data-new=note]').click());
+  await page.fill('#sheet textarea[name=note]', 'nach dem Hintergrund');
+  await page.click('#sheet .save');
+  await page.waitForFunction(() => /Notiz hinzugefügt/.test(document.querySelector('.toast')?.textContent ?? ''));
+  assert.equal(await page.locator('.dlg').count(), 0, 'keine Fehlermeldung');
+  assert.ok(await page.evaluate(() => window.__lost) >= 1, 'der erste Versuch lief über die getrennte Verbindung');
+  const S = await page.evaluate(() => new Promise(res => {          // unabhängig von der App nachlesen
+    const o = indexedDB.open('growlog');
+    o.onsuccess = () => { const g = o.result.transaction('state').objectStore('state').get('main'); g.onsuccess = () => { o.result.close(); res(g.result); }; };
+  }));
+  assert.equal(S.entries.length, n0 + 1);
+  assert.equal(S.entries.filter(e => e.note === 'nach dem Hintergrund').length, 1, 'genau einmal gespeichert');
+  assert.deepEqual(errors, []);
+});
