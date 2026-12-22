@@ -33,19 +33,29 @@ export const CAUSES = {
     fix: ['Erde 2–3 cm tief fühlen: Ist sie feucht, noch nicht gießen.', 'Erst gießen, wenn der Topf deutlich leichter ist.', 'Wasser im Untersetzer nach 15 Minuten wegschütten.'],
     signals: (c) => [
       c.every != null && c.every <= 2 && [2, `Du gießt im Schnitt alle ${c.every} ${c.every === 1 ? 'Tag' : 'Tage'}. Das ist für Erde oft zu häufig.`],
-      c.daysSinceWater != null && c.daysSinceWater <= 1 && [1, `Zuletzt ${tage(c.daysSinceWater)} gegossen.`],
-      c.overdue && [-2, `Das letzte Gießen ist ${c.daysSinceWater} Tage her, nach deinem Rhythmus überfällig.`],
+      // Zweimal kurz hintereinander gegossen (das eine, gerade erfolgte Gießen allein kann das Schadbild nicht ausgelöst haben)
+      !(c.every != null && c.every <= 2) && c.recent && c.gapBefore != null && c.gapBefore <= 1 && [1, c.wateredNow ? `Du hast ${tage(c.gapBefore)} schon gegossen und jetzt wieder.` : 'Du hast zweimal kurz hintereinander gegossen.'],
+      !c.recent && c.overdue && [-2, `Das letzte Gießen ist ${c.daysSinceWater} Tage her, nach deinem Rhythmus überfällig.`],
+      !(!c.recent && c.overdue) && c.dry != null && c.dry >= 3 && [-1, c.recent ? `Vor dem ${c.wateredNow ? 'heutigen' : 'letzten'} Gießen lagen ${c.dry} Tage ohne Wasser, die Erde konnte abtrocknen.` : `Das letzte Gießen ist ${c.dry} Tage her, die Erde konnte abtrocknen.`],
       c.vpdR === 'low' && [1, `Der VPD ist niedrig (${n2(c.vpd)} kPa), die Erde trocknet langsam ab.`],
     ],
   },
   thirst: {
     title: 'Zu trocken',
     why: 'Fehlt Wasser, verliert die Pflanze den Druck in den Blättern. Nach dem Gießen richtet sie sich meist innerhalb weniger Stunden wieder auf.',
-    fix: ['Langsam gießen, bis unten etwas Wasser herauskommt.', 'Den Topf anheben: So merkst du dir, wie schwer er nass und trocken ist.'],
+    // Frisch gegossen: nicht nochmal gießen, sondern beobachten, ob sie sich aufrichtet
+    fix: (c) => c.recent && c.hoursSinceWater < 6
+      ? [`Du hast ${c.wateredNow ? 'gerade' : 'vor Kurzem'} gegossen. Richtet sie sich in den nächsten Stunden wieder auf, war es Durst.`, 'Dann künftig etwas früher gießen: den Topf anheben und gießen, sobald er deutlich leichter ist.']
+      : ['Langsam gießen, bis unten etwas Wasser herauskommt.', 'Den Topf anheben: So merkst du dir, wie schwer er nass und trocken ist.'],
     signals: (c) => [
-      c.overdue && [3, `Das letzte Gießen ist ${c.daysSinceWater} Tage her, dein Rhythmus sind ${c.every} Tage.`],
-      !c.overdue && c.every != null && c.daysSinceWater >= c.every && [1, `Heute wäre nach deinem Rhythmus Gießen dran.`],
-      c.daysSinceWater != null && c.daysSinceWater <= 1 && [-3, `Du hast ${tage(c.daysSinceWater)} gegossen, Durst ist daher unwahrscheinlich.`],
+      !c.recent && c.overdue && [3, `Das letzte Gießen ist ${c.daysSinceWater} Tage her, dein Rhythmus sind ${c.every} Tage.`],
+      !c.recent && !c.overdue && c.every != null && c.daysSinceWater >= c.every && [1, `Heute wäre nach deinem Rhythmus Gießen dran.`],
+      // Frisch gegossen: Es zählt, wie lange die Erde davor trocken war
+      c.recent && c.gapBefore != null && c.usual != null && c.gapBefore >= c.usual && [2, `Vor dem ${c.wateredNow ? 'heutigen' : 'letzten'} Gießen lagen ${c.gapBefore} Tage, so lang wie dein üblicher Abstand (${c.usual} Tage) oder länger.`],
+      c.recent && c.gapBefore != null && c.gapBefore <= 1 && [-2, 'Die Erde hatte zwischen den letzten beiden Gießvorgängen kaum Zeit auszutrocknen.'],
+      c.hoursSinceWater != null && c.hoursSinceWater >= 6 && c.hoursSinceWater < 48 && [-2, `Du hast ${c.hoursSinceWater < 24 ? `vor ${Math.round(c.hoursSinceWater)} Stunden` : 'gestern'} gegossen. Bei Durst hätte sie sich inzwischen wieder aufgerichtet.`],
+      c.dry != null && c.dry >= 2 && c.vpdR === 'high' && [1, `Bei hohem VPD (${n2(c.vpd)} kPa) verdunstet die Pflanze mehr und braucht früher Wasser.`],
+      c.dry != null && c.dry >= 2 && c.pot != null && c.pot <= 3 && c.stage !== 'seedling' && [1, `In einem Topf mit ${n1(c.pot)} l ist das Wasser schnell verbraucht.`],
     ],
   },
   overfeed: {
@@ -97,7 +107,9 @@ export const CAUSES = {
   heat: {
     title: 'Zu warm',
     why: 'Über etwa 28 °C schützt sich die Pflanze: Sie rollt die Blätter ein und verdunstet mehr, als die Wurzeln nachliefern.',
-    fix: ['Abluft stärker stellen oder die Zelttür kurz öffnen.', 'Lampe etwas höher hängen oder 10 % dimmen.', 'Ziel: 22–28 °C, wenn das Licht an ist.'],
+    fix: (c) => c.vpdR === 'high'
+      ? ['Lampe 10 % dimmen oder etwas höher hängen. Das senkt die Temperatur, ohne die Luft weiter auszutrocknen.', 'Mehr Abluft kühlt zwar, macht die Luft aber noch trockener. Deshalb zuerst die Luftfeuchte anheben.', 'Ziel: 22–28 °C, wenn das Licht an ist.']
+      : ['Abluft stärker stellen oder die Zelttür kurz öffnen.', 'Lampe etwas höher hängen oder 10 % dimmen.', 'Ziel: 22–28 °C, wenn das Licht an ist.'],
     signals: (c) => [
       c.temp != null && c.temp >= 29 && [3, `${n1(c.temp)} °C ist zu warm.`],
       c.temp != null && c.temp >= 27 && c.temp < 29 && [1, `${n1(c.temp)} °C ist an der oberen Grenze.`],
@@ -215,6 +227,12 @@ export function enrich(raw) {
   if (c.ecAge > FRESH) c.ec = null;
   if (c.climAge > FRESH) { c.temp = c.rh = c.vpd = null; }
   if (c.lightAge > FRESH) c.dli = null;
+  // Gießen: „frisch“ = in den letzten 24 Stunden. Dann zählt für die Ursache die Trockenzeit davor (gapBefore),
+  // sonst die Zeit seit dem letzten Gießen. Ohne Stundenangabe wird aus den Tagen geschätzt.
+  c.hoursSinceWater ??= c.daysSinceWater != null ? c.daysSinceWater * 24 : null;
+  c.recent = c.hoursSinceWater != null && c.hoursSinceWater < 24;
+  c.dry = c.recent ? (c.gapBefore ?? null) : (c.daysSinceWater ?? null);
+  c.usual = c.everBefore ?? c.every ?? null; // üblicher Abstand vor dem letzten Gießen
   c.phR = phRating(c.ph);
   c.ecR = c.ec != null && st ? ecRating(c.ec, c.stage) : null;
   c.ecRange = st?.ec;
@@ -238,7 +256,7 @@ export function diagnose(symptomIds, raw) {
     const sig = def.signals(c).filter(Boolean);
     const score = b + sig.reduce((a, [w]) => a + w, 0);
     return {
-      key: k, title: def.title, why: def.why, fix: def.fix, score,
+      key: k, title: def.title, why: def.why, fix: typeof def.fix === 'function' ? def.fix(c) : def.fix, score,
       pro: sig.filter(([w]) => w > 0).map(([, m]) => m),
       con: sig.filter(([w]) => w < 0).map(([, m]) => m),
       hint: sig.filter(([w]) => w === 0).map(([, m]) => m),

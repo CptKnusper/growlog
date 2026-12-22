@@ -30,3 +30,29 @@ test('Taco bei Hitze', () => {
   const r = diagnose(['taco'], { ...base, temp: 31, rh: 40, vpd: 2.4, climAge: 0 });
   assert.equal(r.causes[0].key, 'heat');
 });
+
+// Gemeldeter Fall: Pflanze hängt schlaff, im selben Check gegossen. Das frische Gießen darf nicht als Ursache zählen.
+const limp = { stage: 'earlyveg', every: 6, wateredNow: true, hoursSinceWater: 0, daysSinceWater: 0, gapBefore: 4, overdue: false, everFed: false, temp: 27.5, rh: 49, vpd: 1.43, climAge: 0, dli: 25.9, lightAge: 0, pot: 0.9 };
+test('schlaff und gerade gegossen: nicht „zu viel Wasser“, sondern eher Durst', () => {
+  const r = diagnose(['droop'], limp);
+  const by = Object.fromEntries(r.causes.map(c => [c.key, c]));
+  assert.equal(by.overwater.level, 'unlikely');
+  assert.ok(!by.overwater.pro.some(t => /heute gegossen/.test(t)), 'frisches Gießen ist kein Beleg');
+  assert.match(by.overwater.con[0], /4 Tage/);
+  assert.equal(by.thirst.level, 'likely');
+  assert.match(by.thirst.fix[0], /gerade gegossen/);
+  assert.equal(r.causes[0].key, 'thirst');
+});
+test('gestern gegossen und heute wieder: spricht für zu viel Wasser, gegen Durst', () => {
+  const r = diagnose(['droop'], { ...limp, every: 5, gapBefore: 1, vpd: 0.9, temp: 24 });
+  const by = Object.fromEntries(r.causes.map(c => [c.key, c]));
+  assert.equal(r.causes[0].key, 'overwater');
+  assert.match(by.overwater.pro[0], /gestern schon gegossen und jetzt wieder/);
+  assert.equal(by.thirst.level, 'unlikely');
+});
+test('vor 8 Stunden gegossen und immer noch schlaff: Durst unwahrscheinlich', () => {
+  const r = diagnose(['droop'], { stage: 'earlyveg', every: 6, hoursSinceWater: 8, daysSinceWater: 0, gapBefore: 6, overdue: false });
+  const by = Object.fromEntries(r.causes.map(c => [c.key, c]));
+  assert.match(by.thirst.con[0], /vor 8 Stunden/);
+  assert.notEqual(by.thirst.level, 'likely');
+});

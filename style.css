@@ -486,3 +486,20 @@ body.ck-open .navbar, body.ck-open .tabs { visibility: hidden; }
 .dx-more[open] > .dx-cause + .dx-cause { margin-top: 14px; }
 .ck-note.info { background: color-mix(in srgb, var(--blue) 14%, transparent); color: var(--label); }
 .ck-note.info svg.i { width: 16px; height: 16px; color: var(--blue); vertical-align: -3px; margin-right: 4px; }
+
+/* ---------- Tabelle: Licht je Phase ---------- */
+.lt { width: 100%; border-collapse: separate; border-spacing: 0; font-variant-numeric: tabular-nums; margin: 6px 0 10px; }
+.lt th { text-align: right; font-weight: 600; font-size: .7059rem; color: var(--sec); padding: 0 8px 6px; vertical-align: bottom; white-space: nowrap; }
+.lt th:first-child { text-align: left; }
+.lt th small, .lt td small { display: block; font-weight: 400; font-size: .7059rem; color: var(--sec); letter-spacing: 0; }
+.lt td { padding: 8px; text-align: right; white-space: nowrap; box-shadow: inset 0 .5px 0 var(--sep); }
+.lt td:first-child { text-align: left; white-space: normal; }
+.lt td b { font-weight: 500; }
+.lt tr.now td { background: color-mix(in srgb, var(--accent) 16%, transparent); font-weight: 600; box-shadow: none; }
+.lt tr.now + tr td { box-shadow: none; }
+.lt tr.now td b { font-weight: 700; }
+.lt tr.now td small + small { color: var(--label); font-weight: 600; }
+.lt tr.now td:first-child { border-radius: 10px 0 0 10px; } .lt tr.now td:last-child { border-radius: 0 10px 10px 0; }
+.dlg-body .lt + .dlg-sub { margin: 0 0 4px; line-height: 1.35; }
+.ck-line b.go { flex-direction: row; align-items: center; gap: 10px; color: var(--accent); }
+.ck-line b.go .chev { margin: 0; }

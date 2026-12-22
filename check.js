@@ -214,7 +214,8 @@ export function createCheck(A) {
       body: `<div class="ck-card"><div class="wheels one">${wheelHtml('ppfd', 'PPFD in µmol/m²/s', st.ppfd, { min: 0, max: 1500, step: 25 })}</div>
         <button type="button" class="ck-line pick" data-ck="hours"><span>Lichtdauer</span><b id="ck-hours-v">${A.fmtNum(hoursNow())} h${envNow().hours == null && st.env.hours == null ? '<small>angenommen, tippen zum Ändern</small>' : ''}</b></button>
         <div class="expand" id="ck-hours"><div><div class="wheels one">${wheelHtml('hours', '', hoursNow(), { min: 0, max: 24, step: 1, unit: 'h' })}</div></div></div>
-        <div class="ck-line"><span>DLI</span><b class="total" id="ck-dli"></b></div></div><div id="ck-dli-note" class="ck-note"></div>`,
+        <div class="ck-line"><span>DLI</span><b class="total" id="ck-dli"></b></div>
+        <button type="button" class="ck-line pick" data-ck="lighttable"><span>Richtwerte je Phase</span><b class="go">Tabelle<i class="chev" aria-hidden="true"></i></b></button></div><div id="ck-dli-note" class="ck-note"></div>`,
       foot: nextBtn(),
       after: () => dliLive(st.ppfd, hoursNow()),
     }),
@@ -303,8 +304,9 @@ export function createCheck(A) {
     if (st.climateOn) Object.assign(c, { temp: st.climate.temp, rh: st.climate.rh, vpd: A.vpd(st.climate.temp, st.climate.rh, A.leafOffset()), climAge: 0 });
     if (st.watered && st.measureOn) Object.assign(c, { ph: st.measure.ph, ec: st.measure.ec, phAge: 0, ecAge: 0 });
     if (st.lightOn) Object.assign(c, { dli: A.dli(st.ppfd, hoursNow()), lightAge: 0 });
-    if (st.watered) Object.assign(c, { daysSinceWater: 0, overdue: false });
-    if (st.watered && st.feedOn) Object.assign(c, { everFed: true, daysSinceFeed: 0 });
+    // Gerade gegossen: Das Schadbild war schon vorher da. Für die Ursache zählt deshalb der Abstand zum Gießen davor.
+    // Düngen aus diesem Check wird aus demselben Grund nicht als „zuletzt gedüngt“ gewertet.
+    if (st.watered) { const saved = A.diagContext(plant0()); Object.assign(c, { wateredNow: true, hoursSinceWater: 0, gapBefore: saved.daysSinceWater, everBefore: saved.everAll, daysSinceWater: 0, overdue: false }); }
     const env = { ...envNow(), ...st.env };
     Object.assign(c, { lamp: env.lamp ?? null, lightPct: env.light ?? null, pot: env.pot ?? null });
     return c;
@@ -319,7 +321,9 @@ export function createCheck(A) {
     // Gießen gegen den eigenen Rhythmus
     const nw = A.nextWater(p, entries, curPhase()?.start);
     if (st.watered) {
-      if (nw && nw.daysLeft >= 2) out.push({ level: 'info', title: `Früher gegossen als sonst`, text: `Nach deinem Rhythmus (alle ${nw.every} Tage) wäre es erst in ${nw.daysLeft} Tagen dran gewesen. Lass die Erde zwischendurch gut antrocknen, sonst bekommen die Wurzeln zu wenig Luft.` });
+      if (nw && nw.daysLeft >= 2) out.push({ level: 'info', title: `Früher gegossen als sonst`, text: `Nach deinem Rhythmus (alle ${nw.every} Tage) wäre es erst in ${nw.daysLeft} Tagen dran gewesen. ${st.healthOn && st.symptoms.includes('droop')
+        ? 'Hing die Pflanze schlaff und richtet sie sich nach dem Gießen wieder auf, war das richtig. Dann braucht sie jetzt öfter Wasser als bisher.'
+        : 'Lass die Erde zwischendurch gut antrocknen, sonst bekommen die Wurzeln zu wenig Luft.'}` });
       else out.push({ level: 'ok', title: 'Gießen passt zu deinem Rhythmus' });
     } else if (nw && nw.daysLeft < 0) {
       out.push({ level: 'warn', title: `Gießen seit ${-nw.daysLeft} ${nw.daysLeft === -1 ? 'Tag' : 'Tagen'} fällig`, text: 'Prüf die Erde: Ist sie in den oberen 2–3 cm trocken oder der Topf deutlich leichter, solltest du heute gießen.' });
@@ -428,6 +432,7 @@ export function createCheck(A) {
       root.querySelector('.ck-foot').innerHTML = symFoot();
       return;
     }
+    if (a === 'lighttable') { haptic('light'); const w = root.querySelector('#ck-hours .wheel'); return A.lightTableSheet(stage(), w?.dataset.live ? val('hours') : hoursNow()); }
     if (a === 'hours') { haptic('light'); return toggle('#ck-hours'); }
     if (a === 'env') { haptic('light'); return toggle(`#ck-x-${b.dataset.k}`); }
     if (a === 'edit') { haptic('light'); collect(); st.toSummary = true; return go(b.dataset.to, false, -1); }

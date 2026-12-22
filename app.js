@@ -168,6 +168,23 @@ const stageText = (stg, kind, fmt, unit) => {
   const next = stg.next && !same ? ` ${stg.next.inDays <= 1 ? 'Ab morgen' : `In ${stg.next.inDays} Tagen`} beginnt „${stg.next.label}“, dann gilt ${fmt(stg.next[kind][0])}–${fmt(stg.next[kind][1])} ${unit}.` : '';
   return `Ziel für „${stg.label}“ (${stg.range}, heute Tag ${stg.day}): ${fmt(t[0])}–${fmt(t[1])} ${unit}.${next}`;
 };
+// Richtwerte für Licht je Unterphase als Tabelle. Die PPFD hängt von der Lichtdauer ab: Für die laufende Lichtphase
+// (Wachstum oder Blüte) gilt die aktuelle Dauer, für die andere der typische Zyklus (18 h bzw. 12 h).
+const STAGE_SHORT = { seedling: 'bis zur Vegetation', earlyveg: 'Vegetationstag 1–28', lateveg: 'ab Vegetationstag 29', stretch: 'Blütetag 1–21', peak: 'ab Blütetag 22' };
+function lightTable(stg, hoursNow) {
+  const flowerNow = stg?.phase === 'flower';
+  const rows = Object.entries(STAGES).map(([k, st]) => {
+    const h = stg && hoursNow != null && (st.phase === 'flower') === flowerNow ? hoursNow : PHOTOPERIOD[st.phase];
+    const a = dliAdvice(h, k), now = stg?.key === k;
+    return `<tr class="${now ? 'now' : ''}"><td><b>${st.label}</b><small>${STAGE_SHORT[k]} · ${fmtNum(h)} h</small>${now ? `<small>Du bist hier: Tag ${stg.day}</small>` : ''}</td><td>${st.dli[0]}–${st.dli[1]}</td><td>${a ? `${a.ppfd[0]}–${a.ppfd[1]}` : '–'}</td></tr>`;
+  }).join('');
+  return `<table class="lt"><thead><tr><th scope="col">Phase</th><th scope="col">DLI<small>mol/m²/Tag</small></th><th scope="col">PPFD<small>µmol/m²/s</small></th></tr></thead><tbody>${rows}</tbody></table>
+    <p class="dlg-sub">Die PPFD gilt für die Lichtdauer in der jeweiligen Zeile (DLI = PPFD × Stunden × 0,0036). Gemessen wird auf Höhe der Blattspitzen.</p>`;
+}
+// Tabelle als eigenes Fenster (aus dem Pflanzencheck und unter „Mehr“)
+const lightTableSheet = (stg, hours, message = 'Mit diesen Richtwerten bewertet die App dein Licht. Der DLI ist die Lichtmenge über den ganzen Tag.') =>
+  askSheet({ title: 'Licht je Phase', message, html: lightTable(stg, hours), cancel: 'Schließen' });
+
 function showAdvice(key) {
   const [kind, plantId] = key.split(':');
   const p = S.plants.find(x => x.id === plantId);
@@ -197,7 +214,14 @@ function showAdvice(key) {
       .then(v => v && openSheet('climate'));
   }
   if (kind === 'dli') {
-    const env = currentEnv(p, entries), h = lightHours(env, phase), d = dli(m.light.ppfd, h), a = dliAdvice(h, stage);
+    const env = currentEnv(p, entries), h = lightHours(env, phase ?? phases(p, entries).at(-1)?.kind);
+    const d = m.light ? dli(m.light.ppfd, h) : null, rate = dliRating(d, stage);
+    const table = `<p class="dlg-sub">Richtwerte je Phase</p>${lightTable(stg, h)}`;
+    // Passt alles (oder noch keine Messung): nur die Tabelle zeigen
+    if (!rate || rate === 'ok') {
+      return lightTableSheet(stg, h, d != null ? `Zuletzt gemessen: PPFD ${fmtNum(m.light.ppfd)} bei ${fmtNum(h)} h Licht, das ergibt einen DLI von ${fmtNum(d)}.${rate === 'ok' ? ` Das passt zu „${stg.label}“.` : ''}` : undefined);
+    }
+    const a = dliAdvice(h, stage);
     const high = d > a.target[1];
     const steps = [
       li(`<b>PPFD auf ${a.ppfd[0]}–${a.ppfd[1]} µmol/m²/s ${high ? 'senken' : 'erhöhen'}</b> (bei ${fmtNum(h)} h Licht). Dafür ${high ? 'herunterdimmen oder die Lampe höher hängen' : 'hochdimmen oder die Lampe tiefer hängen'} und neu messen.`),
@@ -208,7 +232,7 @@ function showAdvice(key) {
       : ['Langsam steigern, etwa 10–15 % alle paar Tage, damit sich die Pflanze gewöhnt', 'Lampenabstand nach jeder Änderung neu prüfen'];
     return askSheet({ title: `DLI ${high ? 'zu hoch' : 'zu niedrig'}: ${fmtNum(d)} mol/m²/Tag`,
       message: `${stageText(stg, 'dli', fmtNum, 'mol/m²/Tag')} Der DLI ist die Lichtmenge über den ganzen Tag: PPFD × Lichtstunden.`,
-      html: `<p class="dlg-sub">So kommst du hin</p><ul>${steps}</ul><p class="dlg-sub">Praktisch</p><ul>${tips.map(li).join('')}</ul>`,
+      html: `<p class="dlg-sub">So kommst du hin</p><ul>${steps}</ul><p class="dlg-sub">Praktisch</p><ul>${tips.map(li).join('')}</ul>${table}`,
       actions: [{ label: 'Neue Messung eintragen', value: 'climate', bold: true }], cancel: 'Schließen' })
       .then(v => v && openSheet('climate'));
   }
@@ -256,7 +280,7 @@ function plantCard(p, entries) {
     const verdict = !rate ? '' : rate === 'ok' ? ', <b class="good">passt</b>' : `, <b class="warn">${rate === 'low' ? 'zu niedrig' : 'zu hoch'}</b>`;
     lightRow = row('zap', 'var(--ph)', 'Licht', `PPFD ${fmtNum(m.light.ppfd)}`,
       d != null ? `DLI ${fmtNum(d)} bei ${fmtNum(h)} h${verdict}` : 'Lichtdauer unter Umgebung eintragen');
-    if (rate && rate !== 'ok') lightRow = tappable(lightRow, `dli:${p.id}`);
+    lightRow = tappable(lightRow, `dli:${p.id}`);
   }
   const phec = m.water ? row('tube', 'var(--ph)', 'pH / EC', [m.water.ph != null ? `pH ${fmtNum(m.water.ph)}` : '', m.water.ec != null ? `EC ${fmtNum(m.water.ec)}` : ''].filter(Boolean).join(', '), fmtDay(m.water.ts)) : '';
   let clim = '';
@@ -399,6 +423,7 @@ function more() {
     <div class="group">
       <button type="button" class="field pick-row" data-expand="set-leaf" aria-expanded="false" aria-controls="x-set-leaf"><span class="lbl">Blatt kühler als Luft</span><span class="val" id="v-set-leafOffset">${fmtNum(leafOffset())} °C</span></button>
       <div class="expand" id="x-set-leaf"><div><div class="wheel" data-min="0" data-max="5" data-step="0.5" data-dec="1" data-unit="°C" aria-label="Blatt kühler als Luft"><input type="hidden" data-setting-wheel="leafOffset" value="${leafOffset()}"></div></div></div>
+      <button type="button" class="field pick-row advice" data-advice="dli:${plants[0].id}"><span class="lbl">Licht je Phase</span><span class="val">PPFD und DLI</span><span class="chev" aria-hidden="true"></span></button>
     </div>
     <p class="hint">Für den VPD. Unter LED ist das Blatt meist 0–1 °C kühler als die Luft, unter HPS eher 2–3 °C. Mit einem Infrarot-Thermometer kannst du es nachmessen. Alle VPD-Werte rechnen mit dieser Einstellung, auch die bisherigen.</p>
     <h3 class="sec">Durchgang</h3>
@@ -797,10 +822,17 @@ const getCheck = () => check ??= createCheck({
   PHASES, KINDS, PARAMS, WHEELS, activePlants: () => activePlants(S.currentRunId), runEntries: () => runEntries(S.currentRunId),
   currentEnv, phases, plantStatus, nextWater, lastWaterAmounts, vpd, vpdRating, vpdAdvice, dli, dliRating, dliAdvice,
   lightHours, leafOffset, stageFor, ecRating, phRating, PH_RANGE, lastDose, lastMeasure, lastPpfd, products, resizeImage, dbPut,
-  openDoctor: (pre, extra) => getDoctor().open(pre, extra), diagContext,
+  openDoctor: (pre, extra) => getDoctor().open(pre, extra), diagContext, lightTableSheet,
 });
 
 // ---------- Diagnose ----------
+// Durchschnittlicher Abstand in Tagen zwischen Gießtagen (mehrere am selben Tag zählen einmal), mindestens zwei Gießtage nötig
+function rhythm(waters) {
+  const days = [...new Set(waters.map(w => w.ts.slice(0, 10)))];
+  if (days.length < 2) return null;
+  const gaps = days.slice(1).map((d, i) => dayNumber(`${days[i]}T12:00`, new Date(`${d}T12:00`)) - 1);
+  return Math.max(1, Math.round(gaps.reduce((a, b) => a + b, 0) / gaps.length));
+}
 // Rohdaten für diag.js: letzte Messwerte mit Alter in Tagen, Gießrhythmus, Düngen, Umgebung
 function diagContext(plant) {
   const entries = runEntries(S.currentRunId);
@@ -822,6 +854,11 @@ function diagContext(plant) {
     dli: m.light ? dli(m.light.ppfd, hours) : null, lightAge: age(m.light?.ts),
     lamp: env.lamp ?? null, lightPct: env.light ?? null, pot: env.pot ?? null,
     every: nw?.every ?? null, daysSinceWater: age(lastW?.ts), overdue: nw ? nw.daysLeft < 0 : false,
+    // Stunden seit dem letzten Gießen und Abstand (Tage) zum Gießen davor: ein frisches Gießen erklärt kein Schadbild
+    hoursSinceWater: lastW ? Math.max(0, (Date.now() - new Date(lastW.ts).getTime()) / 36e5) : null,
+    gapBefore: waters.length > 1 ? dayNumber(waters.at(-2).ts, new Date(lastW.ts)) - 1 : null,
+    // Üblicher Abstand über den ganzen Durchgang: mit allen Gießvorgängen bzw. ohne den letzten (als Vergleich für gapBefore)
+    everAll: rhythm(waters), everBefore: rhythm(waters.slice(0, -1)),
     everFed: !!fed, daysSinceFeed: age(fed?.ts), bottomShare: tot ? (lastW.data.bottom || 0) / tot : 0,
   };
 }
