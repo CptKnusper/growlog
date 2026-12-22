@@ -189,12 +189,6 @@ body.sheet-open .sheet { transform: none; }
 .sheet .nav .save { justify-self: end; font-weight: 600; }
 .sheet form { display: flex; flex-direction: column; gap: 20px; }
 @media (prefers-color-scheme: dark) { .sheet .group, .sheet .file { background: var(--cell2); } }
-.stepper { display: flex; align-items: center; }
-.stepper input { order: 0; width: 64px; max-width: none; margin-right: 10px; color: var(--label); font-weight: 600; font-variant-numeric: tabular-nums; }
-.stepper input::-webkit-inner-spin-button { display: none; }
-.stepper button { width: 47px; height: 32px; background: var(--fill); color: var(--label); font-size: 1.2941rem; line-height: 1; }
-.stepper button:first-child { order: 1; border-radius: 8px 0 0 8px; box-shadow: inset -.5px 0 0 var(--sep); }
-.stepper button:last-child { order: 2; border-radius: 0 8px 8px 0; }
 .total { font-family: var(--rounded); font-size: 1.1765rem; font-weight: 700; color: var(--accent); font-variant-numeric: tabular-nums; }
 details summary { min-height: 44px; padding: 10px 16px; display: flex; align-items: center; justify-content: space-between; list-style: none; cursor: pointer; }
 details summary::-webkit-details-marker { display: none; }
@@ -239,13 +233,12 @@ details[open] summary::after { transform: rotate(45deg); }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* Rückmeldung beim Antippen: kurz eindrücken, beim Loslassen leicht nachfedern */
-.btn, .circ, .tab svg.i, .chip, .stepper button, .sheet .nav button, .link svg.i, .switch::after {
+.btn, .circ, .tab svg.i, .chip, .sheet .nav button, .link svg.i, .switch::after {
   transition: transform .45s cubic-bezier(.34, 1.56, .64, 1), opacity .3s, background-color .2s, left .2s;
 }
 .btn:active, .chip:active { transform: scale(.96); opacity: .85; transition-duration: .08s; }
 .circ:active { transform: scale(.95); background: color-mix(in srgb, var(--label) 7%, var(--cell)); transition-duration: .08s; }
 .tab:active svg.i { transform: scale(.85); transition-duration: .08s; }
-.stepper button:active { transform: scale(.9); background-color: var(--ter); transition-duration: .08s; }
 .sheet .nav button:active { transform: scale(.94); opacity: .5; transition-duration: .08s; }
 .link:active { background: var(--fill); }
 .link:active svg.i { transform: scale(.85); transition-duration: .08s; }
@@ -260,7 +253,7 @@ details[open] summary::after { transform: rotate(45deg); }
   .sheet, .scrim, .navbar, .hdr { transition: none; }
   .toast, .tab.pop svg.i, .swipe.new, .swipe.new > .row { animation: none; }
   .dlg-panel, .fab, .row, .swipe-del, .expand { transition: none !important; }
-  .btn:active, .chip:active, .circ:active span, .tab:active svg.i, .stepper button:active, .sheet .nav button:active, .link:active svg.i, .row:active .ic, .circ:active { transform: none; }
+  .btn:active, .chip:active, .circ:active span, .tab:active svg.i, .sheet .nav button:active, .link:active svg.i, .row:active .ic, .circ:active { transform: none; }
 }
 
 /* Action Sheet (statt Browser-Dialog) */

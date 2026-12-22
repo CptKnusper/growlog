@@ -115,7 +115,11 @@ const OPEN = 88;
 // Nach einer Geste wird der unmittelbar folgende Klick verschluckt – aber nur kurz, sonst trifft es den nächsten echten Tipp.
 let suppressUntil = 0;
 const suppress = () => { suppressUntil = performance.now() + 400; };
-document.addEventListener('click', (e) => { if (performance.now() < suppressUntil) { suppressUntil = 0; e.stopImmediatePropagation(); e.preventDefault(); } }, true);
+// Der künstliche Klick des Haptik-Schalters zählt nicht: Er würde die Sperre aufbrauchen und selbst unterdrückt werden.
+document.addEventListener('click', (e) => {
+  if (e.target.closest?.('.haptic')) return;
+  if (performance.now() < suppressUntil) { suppressUntil = 0; e.stopImmediatePropagation(); e.preventDefault(); }
+}, true);
 
 export function rowGestures({ onDelete, onLongPress }) {
   let g = null, open = null;

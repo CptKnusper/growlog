@@ -1,0 +1,15 @@
+{
+  "name": "growlog",
+  "private": true,
+  "type": "module",
+  "description": "Pflegetagebuch für Pflanzen als Web-App. Die App selbst braucht keinen Build-Schritt, dieses Paket dient nur den Tests.",
+  "scripts": {
+    "test": "node --test logic.test.mjs diag.test.mjs",
+    "test:ui": "node --test --test-concurrency=1 tests/ui.test.mjs",
+    "test:all": "npm test && npm run test:ui",
+    "start": "python3 -m http.server 8765"
+  },
+  "devDependencies": {
+    "playwright": "1.63.0"
+  }
+}

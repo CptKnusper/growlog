@@ -93,10 +93,13 @@ function openDb() {
     r.onerror = () => rej(r.error);
   });
 }
+// Ein Vorgang gilt erst als erledigt, wenn die Datenbank die Transaktion abgeschlossen hat (nicht schon, wenn die
+// Anfrage angenommen wurde). Bricht sie ab, z. B. weil der Speicher voll ist, wird das als Fehler gemeldet.
 const tx = (store, mode, fn) => new Promise((res, rej) => {
-  const req = fn(db.transaction(store, mode).objectStore(store));
-  req.onsuccess = () => res(req.result);
-  req.onerror = () => rej(req.error);
+  const t = db.transaction(store, mode);
+  const req = fn(t.objectStore(store));
+  t.oncomplete = () => res(req.result);
+  t.onabort = t.onerror = () => rej(t.error ?? req.error ?? new Error('Datenbankfehler'));
 });
 const dbGet = (store, key) => tx(store, 'readonly', s => s.get(key));
 const dbPut = (store, key, val) => tx(store, 'readwrite', s => s.put(val, key));
@@ -119,7 +122,33 @@ function initialState() {
   const { run, plants } = newRun();
   return { version: 1, currentRunId: run.id, runs: [run], plants, entries: [] };
 }
-const save = () => dbPut('state', 'main', S);
+// Speichern. Schlägt es fehl, wird der zuletzt gesicherte Stand wiederhergestellt, damit Anzeige und Speicher
+// übereinstimmen (sonst wirken Einträge gespeichert, die nach dem nächsten Start fehlen), und der Fehler gemeldet.
+// Der Aufrufer bricht über die Ausnahme ab; die Eingabe im offenen Fenster bleibt für einen zweiten Versuch stehen.
+async function save() {
+  try { await dbPut('state', 'main', S); }
+  catch (err) {
+    try {
+      const last = await dbGet('state', 'main');
+      if (last) {
+        S = last;
+        if (ui.sheet?.entry) ui.sheet.entry = S.entries.find(e => e.id === ui.sheet.entry.id) ?? ui.sheet.entry;
+        render();
+      }
+    } catch { /* Datenbank nicht lesbar: Stand im Speicher behalten */ }
+    reportSaveError(err);
+    throw err;
+  }
+}
+function reportSaveError(err, what = 'Die Änderung') {
+  if (err && typeof err === 'object') err.reported = true;
+  haptic('warning');
+  alertSheet('Nicht gespeichert', err?.name === 'QuotaExceededError'
+    ? `${what} wurde nicht gesichert, weil der Speicher voll ist. Gib auf dem iPhone Speicher frei und versuch es noch einmal.`
+    : `${what} konnte nicht gesichert werden. Versuch es noch einmal. Bleibt der Fehler, exportiere unter „Mehr“ eine Sicherung.`);
+}
+// Bereits gemeldete Fehler nicht zusätzlich als unbehandelt in die Konsole schreiben
+window.addEventListener('unhandledrejection', (ev) => { if (ev.reason?.reported) ev.preventDefault(); });
 const runPlants = (runId = ui.runId) => S.plants.filter(p => p.runId === runId);
 const activePlants = (runId = ui.runId) => runPlants(runId).filter(p => p.active);
 const runEntries = (runId = ui.runId) => S.entries.filter(e => e.runId === runId);
@@ -128,7 +157,23 @@ const plantName = (id) => S.plants.find(p => p.id === id)?.name ?? '?';
 const isCurrent = () => ui.runId === S.currentRunId;
 
 // ---------- Rendering ----------
+// Die App bleibt auf dem iPhone oft tagelang im Hintergrund offen. Kommt sie an einem neuen Tag zurück, stimmen
+// Datum, Tageszahlen und „in x Tagen“ nicht mehr: dann neu zeichnen, sobald kein Fenster offen ist.
+let shownDay = null;
+const busy = () => !!ui.sheet || !!check?.isOpen() || !!doctor?.isOpen() || !!document.querySelector('.dlg');
+function refreshIfStale() {
+  if (!S || shownDay === localIso().slice(0, 10) || busy()) return;
+  render();
+}
+// Nach dem Schließen eines Fensters: aufgeschobenes Update nachholen oder veraltete Anzeige auffrischen
+let reloadPending = false;
+function afterOverlayClose() {
+  if (busy()) return;
+  if (reloadPending) { reloadPending = false; location.reload(); return; }
+  refreshIfStale();
+}
 function render() {
+  shownDay = localIso().slice(0, 10);
   const view = { home, history, chart, more }[ui.tab]();
   $('#view').innerHTML = view;
   $('#navbar').textContent = { home: new Date().toLocaleDateString('de-AT', { weekday: 'short', day: 'numeric', month: 'short' }), history: 'Verlauf', chart: 'Grafik', more: 'Mehr' }[ui.tab];
@@ -431,10 +476,11 @@ function more() {
     <p class="hint">Archiviert alle Einträge und beginnt einen neuen Durchgang mit denselben Pflanzen. Alte Durchgänge bleiben im Verlauf lesbar.</p>
     <h3 class="sec">Sicherung</h3>
     <div class="group">
+      <div class="field"><span class="lbl">Letzte Sicherung</span><span class="val">${S.lastBackup ? (b => b === 0 ? 'heute' : b === 1 ? 'gestern' : `vor ${b} Tagen`)(dayNumber(S.lastBackup) - 1) : 'noch nie'}</span></div>
       <button class="link" data-export>${icon('share')} Sicherung exportieren</button>
       <label class="link pick">${icon('upload')} Sicherung importieren<input type="file" accept=".json,application/json" data-import></label>
     </div>
-    <p class="hint">Der Export enthält alle Durchgänge, Einträge und Fotos als eine Datei. Lege sie in iCloud Drive ab. Ein Import ersetzt alle Daten in der App.</p>
+    <p class="hint">Der Export enthält alle Durchgänge, Einträge und Fotos als eine Datei. Lege sie in iCloud Drive ab. Ein Import ersetzt alle Daten in der App. ${persisted === true ? 'Das iPhone hat der App dauerhaften Speicher zugesagt: Die Daten werden auch bei knappem Speicher nicht automatisch gelöscht.' : persisted === false ? 'Das iPhone hat der App keinen dauerhaften Speicher zugesagt. Bei sehr knappem Speicher kann es die Daten löschen, sichere deshalb regelmäßig.' : 'Die Daten liegen nur auf diesem Gerät, sichere deshalb regelmäßig.'}</p>
     <h3 class="sec">Installation</h3>
     <p class="hint">In Safari auf <b>Teilen</b> und dann <b>Zum Home-Bildschirm</b> tippen. Die App läuft danach auch offline.</p>`;
 }
@@ -506,7 +552,7 @@ function openSheet(type, entry = null) {
   $('#sheet').innerHTML = `<div class="grip"></div>
     <div class="nav"><button type="button" data-close>Abbrechen</button><h2>${TYPES[type].label}</h2><button type="submit" form="form" class="save">${entry ? 'Speichern' : 'Hinzufügen'}</button></div>
     <form id="form">${chips}${body}<div class="group">${noteField}
-      <div class="field"><label class="lbl">Zeitpunkt</label><input type="datetime-local" name="ts" value="${entry?.ts ?? localIso()}" required></div></div>
+      <div class="field"><label class="lbl">Zeitpunkt</label><input type="datetime-local" name="ts" value="${entry?.ts ?? localIso()}" max="${localIso().slice(0, 10)}T23:59" required></div></div>
       ${entry ? `<div class="group"><button class="link danger" type="button" data-delete>${icon('trash')} Eintrag löschen</button></div>` : ''}
     </form>`;
   document.body.classList.add('sheet-open');
@@ -514,7 +560,7 @@ function openSheet(type, entry = null) {
   document.querySelectorAll('#sheet .wheel').forEach(wheel);
   hydratePhotos();
 }
-function closeSheet() { ui.sheet = null; document.body.classList.remove('sheet-open'); }
+function closeSheet() { ui.sheet = null; document.body.classList.remove('sheet-open'); afterOverlayClose(); }
 
 function selectedPlantIds(form) {
   const ids = [...form.querySelectorAll('input[name=plant]:checked')].map(i => i.value);
@@ -619,9 +665,11 @@ async function submitSheet(form) {
     else {
       const file = f.get('photo');
       if (!file?.size) return;
-      const blob = await resizeImage(file);
+      let blob;
+      try { blob = await resizeImage(file); }
+      catch { haptic('warning'); alertSheet('Foto nicht lesbar', 'Dieses Bild konnte nicht verarbeitet werden. Wähle ein anderes Foto.'); return; }
       data = { photoId: uid() };
-      await dbPut('photos', data.photoId, blob);
+      try { await dbPut('photos', data.photoId, blob); } catch (err) { reportSaveError(err, 'Das Foto'); return; }
     }
   }
   const note = String(f.get('note') ?? '').trim() || null;
@@ -634,12 +682,17 @@ async function submitSheet(form) {
   }
   if (entry) Object.assign(entry, { ts, plantIds, data, note });
   else { const id = uid(); S.entries.push({ id, runId: S.currentRunId, ts, plantIds, type, data, note }); ui.flash = id; }
-  await save();
+  // Speichern fehlgeschlagen: ein schon abgelegtes neues Foto wieder entfernen
+  try { await save(); } catch (err) { if (type === 'photo' && !entry) dbDel('photos', data.photoId).catch(() => {}); throw err; }
   haptic('success');
   closeSheet();
   render();
   toast(entry ? 'Gespeichert' : `${TYPES[type].label} hinzugefügt`);
 }
+
+// entryTitle liefert HTML (Sonderzeichen kodiert). Für Meldungen und Menüs wird daraus wieder reiner Text.
+const plain = (html) => Object.assign(document.createElement('div'), { innerHTML: html }).textContent;
+const shortTitle = (e) => e.type === 'note' ? 'Notiz' : plain(entryTitle(e)[0]);
 
 // Löschen ohne Nachfrage, dafür mit „Rückgängig“. Ein Foto wird erst entfernt, wenn die Frist abgelaufen ist.
 async function deleteEntry(entry, wrap = null) {
@@ -650,7 +703,7 @@ async function deleteEntry(entry, wrap = null) {
   await collapse(wrap ?? document.querySelector(`.swipe[data-id="${entry.id}"]`));
   S.entries.splice(idx, 1);
   await save(); render();
-  const undo = await toast(`${entryTitle(entry)[0].replace(/<[^>]+>/g, '')} gelöscht`, { action: 'Rückgängig', duration: 5000 });
+  const undo = await toast(`${shortTitle(entry)} gelöscht`, { action: 'Rückgängig', duration: 5000 });
   if (undo) {
     S.entries.splice(Math.min(idx, S.entries.length), 0, entry);
     ui.flash = entry.id;
@@ -669,7 +722,7 @@ async function entryMenu(id) {
   const actions = live ? [{ label: 'Bearbeiten', value: 'edit' }, ...(canCopy ? [{ label: 'Mit heutigem Datum wiederholen', value: 'copy' }] : []), { label: 'Löschen', value: 'delete', role: 'destructive' }]
     : [{ label: 'Ansehen', value: 'edit' }];
   const [title, sub] = entryTitle(entry);
-  const pick = await askSheet({ title: title.replace(/<[^>]+>/g, ''), message: `${fmtDay(entry.ts)}, ${fmtTime(entry.ts)}${sub ? ` · ${sub.replace(/<[^>]+>/g, '')}` : ''}`, actions });
+  const pick = await askSheet({ title: plain(title), message: `${fmtDay(entry.ts)}, ${fmtTime(entry.ts)}${sub ? ` · ${plain(sub)}` : ''}`, actions });
   if (pick === 'edit') { if (!live) return toast('Archivierte Durchgänge sind nur lesbar'); openSheet(entry.type, entry); }
   else if (pick === 'copy') {
     const copy = { ...structuredClone(entry), id: uid(), ts: localIso() };
@@ -698,11 +751,13 @@ async function exportBackup() {
   const json = JSON.stringify({ app: 'growlog', version: 1, exportedAt: localIso(), state: S, photos });
   const name = `growlog-${localIso().slice(0, 10)}.json`;
   const file = new File([json], name, { type: 'application/json' });
+  const done = async () => { S.lastBackup = localIso(); await save(); if (ui.tab === 'more') render(); };
   if (navigator.canShare?.({ files: [file] })) {
-    try { await navigator.share({ files: [file], title: 'Growlog-Sicherung' }); return; } catch (e) { if (e.name === 'AbortError') return; }
+    try { await navigator.share({ files: [file], title: 'Growlog-Sicherung' }); return done(); } catch (e) { if (e.name === 'AbortError') return; }
   }
   const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(file), download: name });
   a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  return done();
 }
 async function importBackup(file) {
   let data;
@@ -718,10 +773,10 @@ async function importBackup(file) {
 // ---------- Ereignisse (eine Delegation für alles) ----------
 document.addEventListener('click', async (ev) => {
   if (isHapticTarget(ev.target)) return;
-  const t = ev.target.closest('[data-doctor],[data-check],[data-advice],[data-expand],[data-tab],[data-new],[data-entry],[data-close],[data-delete],[data-swipe-del],[data-step],[data-fplant],[data-ftype],[data-week],[data-finish],[data-export],.scrim,.lightbox,img[data-photo]');
+  const t = ev.target.closest('[data-doctor],[data-check],[data-advice],[data-expand],[data-tab],[data-new],[data-entry],[data-close],[data-delete],[data-swipe-del],[data-fplant],[data-ftype],[data-week],[data-finish],[data-export],.scrim,.lightbox,img[data-photo]');
   if (!t) return;
   const d = t.dataset;
-  if (d.tab || d.new || d.step || d.fplant || d.ftype || d.expand || d.advice) haptic();
+  if (d.tab || d.new || d.fplant || d.ftype || d.expand || d.advice) haptic();
   if (d.advice) { showAdvice(d.advice); return; }
   if (d.doctor != null) { if (!isCurrent()) { ui.runId = S.currentRunId; render(); } getDoctor().open(); return; }
   if (d.check != null) { if (!isCurrent()) { ui.runId = S.currentRunId; render(); } getCheck().start(); return; }
@@ -738,19 +793,12 @@ document.addEventListener('click', async (ev) => {
   else if (t.matches('[data-close],.scrim')) closeSheet();
   else if (d.delete != null) deleteEntry(ui.sheet.entry);
   else if (d.swipeDel) { const e = S.entries.find(e => e.id === d.swipeDel); if (e) deleteEntry(e, t.closest('.swipe')); }
-  else if (d.step) {
-    const inp = $('#form')[d.for];
-    const before = (+$('#form').top.value || 0) + (+$('#form').bottom.value || 0);
-    inp.value = Math.max(0, Math.round((parseFloat(inp.value || 0) + parseFloat(d.step)) * 10) / 10).toFixed(1);
-    countTo($('#total'), (+$('#form').top.value || 0) + (+$('#form').bottom.value || 0), { from: before, dur: 220, fmt: fmtL });
-  }
   else if (d.fplant) { ui.filterPlant = ui.filterPlant === d.fplant ? null : d.fplant; render(); }
   else if (d.ftype) { ui.filterType = ui.filterType === d.ftype ? null : d.ftype; render(); }
   else if (d.week) { ui.chartWeek = ui.chartWeek === +d.week ? null : +d.week; render(); }
   else if (d.finish != null) finishRun();
   else if (d.export != null) exportBackup();
   else if (t.matches('.lightbox')) t.remove();
-  else if (t.matches('img[data-photo]') && !t.closest('.row') && !t.closest('.sheet')) { /* nichts */ }
 });
 document.addEventListener('dblclick', (ev) => {
   const img = ev.target.closest('.sheet img[data-photo]');
@@ -823,6 +871,7 @@ const getCheck = () => check ??= createCheck({
   currentEnv, phases, plantStatus, nextWater, lastWaterAmounts, vpd, vpdRating, vpdAdvice, dli, dliRating, dliAdvice,
   lightHours, leafOffset, stageFor, ecRating, phRating, PH_RANGE, lastDose, lastMeasure, lastPpfd, products, resizeImage, dbPut,
   openDoctor: (pre, extra) => getDoctor().open(pre, extra), diagContext, lightTableSheet,
+  afterClose: () => afterOverlayClose(), reportSaveError, dbDel,
 });
 
 // ---------- Diagnose ----------
@@ -866,6 +915,7 @@ let doctor;
 const getDoctor = () => doctor ??= createDoctor({
   S: () => S, save, render, icon, esc, uid, localIso, plantColor, STAGES, diagContext,
   activePlants: () => activePlants(S.currentRunId), setFlash: (id) => { ui.flash = id; },
+  afterClose: () => afterOverlayClose(),
 });
 
 // ---------- Start ----------
@@ -880,12 +930,19 @@ const getDoctor = () => doctor ??= createDoctor({
   // Fotos ohne Eintrag (z. B. App geschlossen, bevor „Rückgängig“ abgelaufen war) aufräumen
   const used = new Set(S.entries.filter(e => e.type === 'photo').map(e => e.data.photoId));
   for (const id of await dbKeys('photos')) if (!used.has(id)) await dbDel('photos', id);
+  // Zurück aus dem Hintergrund oder Tageswechsel bei offener App: Anzeige auffrischen
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refreshIfStale(); });
+  window.addEventListener('pageshow', refreshIfStale);
+  setInterval(refreshIfStale, 60000);
+  requestPersistence();
   if ('serviceWorker' in navigator) {
-    // Neue Version: sobald der neue Service Worker übernimmt, einmal neu laden.
+    // Neue Version: sobald der neue Service Worker übernimmt, einmal neu laden. Ist gerade ein Fenster offen
+    // (Eingabe, Pflanzencheck, Diagnose), wartet das Neuladen, bis es geschlossen ist, damit keine Eingaben verloren gehen.
     const hadController = !!navigator.serviceWorker.controller;
     let reloaded = false;
     navigator.serviceWorker.addEventListener('controllerchange', () => {
-      if (!hadController || reloaded || ui.sheet) return;
+      if (!hadController || reloaded) return;
+      if (busy()) { reloadPending = true; return; }
       reloaded = true; location.reload();
     });
     navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
@@ -894,3 +951,15 @@ const getDoctor = () => doctor ??= createDoctor({
     }).catch(() => {});
   }
 })();
+
+// iOS darf Daten von Web-Apps löschen, wenn der Speicher knapp wird. Der dauerhafte Modus nimmt die App davon aus;
+// ob er gewährt wird, entscheidet das System (bei Apps vom Home-Bildschirm in der Regel ja).
+let persisted = null; // true/false, null = unbekannt
+async function requestPersistence() {
+  try {
+    if (!navigator.storage?.persist) return;
+    persisted = await navigator.storage.persist();
+    if (!persisted && navigator.storage.persisted) persisted = await navigator.storage.persisted();
+    if (ui.tab === 'more' && !busy() && !document.activeElement?.matches('input, textarea, select')) render();
+  } catch { persisted = null; }
+}

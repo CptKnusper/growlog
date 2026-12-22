@@ -31,6 +31,7 @@ export function createDoctor(A) {
     document.body.classList.remove('dx-open');
     if (!document.querySelector('.ck:not(.dx).in')) document.body.classList.remove('ck-open');
     st = null;
+    A.afterClose?.();
   }
 
   const plant = () => A.S().plants.find(p => p.id === st.plantId);
@@ -138,5 +139,5 @@ export function createDoctor(A) {
     if (a === 'save') saveNote();
   }
 
-  return { open };
+  return { open, isOpen: () => !!st };
 }

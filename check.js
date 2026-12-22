@@ -82,6 +82,7 @@ export function createCheck(A) {
     document.body.classList.remove('ck-open');
     if (st?.photoUrl) URL.revokeObjectURL(st.photoUrl);
     st = null;
+    A.afterClose?.();
   }
   const dirty = () => st && (st.watered || st.climateOn || st.lightOn || st.symptoms.length || Object.keys(st.env).length || st.milestone || st.photo || st.note);
   async function cancel() {
